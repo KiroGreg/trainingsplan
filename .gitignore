@@ -1,0 +1,7 @@
+# Private Dateien – nicht veröffentlichen
+*.jpeg
+*.jpg
+*.HEIC
+*.xlsx
+.DS_Store
+.netlify/

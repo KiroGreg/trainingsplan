@@ -1,0 +1,13 @@
+[build]
+  publish = "."
+
+# Startseite = Trainingsplan
+[[redirects]]
+  from = "/"
+  to = "/Trainingsplan2.0.html"
+  status = 200
+
+[[headers]]
+  for = "/*.html"
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"

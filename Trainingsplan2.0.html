@@ -1,0 +1,2444 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Sprung & Height Plan</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Sprungplan">
+<meta name="theme-color" content="#111318">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#111318; --card:#1b1e25; --card2:#20242d; --field:#15181e; --line:#2b303b;
+    --ink:#edeff3; --muted:#8b94a3; --soft:#aab2bf;
+    --hot:#ff5a3c; --cool:#52a6ff; --done:#2fb574; --warn:#ffb454; --danger:#ff4d5a; --purple:#b388ff;
+    --shadow:0 1px 0 rgba(255,255,255,.03), 0 10px 30px rgba(0,0,0,.35);
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  html{height:100%;}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:'Inter',system-ui,sans-serif;
+    line-height:1.45;-webkit-text-size-adjust:100%;height:100%;overflow:hidden;}
+  .wrap{max-width:560px;margin:0 auto;height:100vh;height:100dvh;height:var(--apph,100dvh);
+    display:flex;flex-direction:column;}
+  .topbar{flex:0 0 auto;padding:calc(env(safe-area-inset-top) + 6px) 14px 0;background:var(--bg);
+    border-bottom:1px solid var(--line);}
+  .scroll{flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;
+    padding:12px 14px calc(36px + env(safe-area-inset-bottom));overscroll-behavior:contain;}
+
+  header{padding:2px 0 4px;}
+  .header-top{display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:2px;flex-wrap:wrap;}
+  .eyebrow{font-family:'Barlow Condensed',sans-serif;letter-spacing:.12em;text-transform:uppercase;
+    color:var(--hot);font-weight:600;font-size:11.5px;}
+  .top-btns{display:flex;gap:5px;align-items:center;flex-wrap:wrap;}
+
+  .fj-top-btn{background:rgba(255,180,84,.12);border:1px solid var(--warn);color:var(--warn);
+    border-radius:8px;padding:4px 7px;font-family:'Barlow Condensed',sans-serif;font-weight:700;
+    font-size:12.5px;letter-spacing:.03em;cursor:pointer;display:inline-flex;align-items:center;gap:4px;}
+  .fj-top-btn:active, .fj-top-btn.active{background:var(--warn);color:#1a0d09;}
+  .std-top-btn{background:rgba(179,136,255,.13);border:1px solid var(--purple);color:#d8c2ff;
+    border-radius:8px;padding:4px 7px;font-family:'Barlow Condensed',sans-serif;font-weight:700;
+    font-size:12.5px;letter-spacing:.03em;cursor:pointer;display:inline-flex;align-items:center;gap:4px;}
+  .std-top-btn:active{background:var(--purple);color:#160b29;}
+  .chk-top-btn{background:rgba(82,166,255,.12);border:1px solid var(--cool);color:var(--cool);
+    border-radius:8px;padding:4px 7px;font-family:'Barlow Condensed',sans-serif;font-weight:700;
+    font-size:12.5px;letter-spacing:.03em;cursor:pointer;display:inline-flex;align-items:center;gap:4px;position:relative;}
+  .chk-top-btn.due{background:rgba(255,90,60,.18);border-color:var(--hot);color:#ffd0c7;}
+  .badge{background:var(--hot);color:#1a0d09;font-size:10px;font-weight:700;padding:1px 5px;border-radius:999px;font-family:'Inter',sans-serif;}
+
+  h1{font-family:'Barlow Condensed',sans-serif;font-weight:700;font-size:23px;line-height:1;margin:3px 0 6px;}
+  .stats{display:flex;gap:4px;flex-wrap:nowrap;align-items:center;overflow-x:auto;
+    -webkit-overflow-scrolling:touch;scrollbar-width:none;}
+  .stats::-webkit-scrollbar{display:none;}
+  .stat{background:var(--card);border:1px solid var(--line);border-radius:999px;padding:3px 6.5px;
+    font-size:10.5px;color:var(--soft);font-weight:500;display:inline-flex;align-items:center;gap:3px;
+    white-space:nowrap;flex:0 0 auto;}
+  .stat b{color:var(--ink);font-weight:600;}
+  .stat.click{cursor:pointer;border-color:rgba(179,136,255,.45);color:#d8c2ff;}
+  .statin{background:var(--card2);border:1px solid var(--line);color:var(--ink);border-radius:6px;
+    padding:1px 4px;font:inherit;font-size:10.5px;font-weight:600;width:58px;text-align:center;outline:none;}
+  .statin.bw{width:38px;color:#d8c2ff;border-color:rgba(179,136,255,.4);-moz-appearance:textfield;}
+  .statin.bw::-webkit-outer-spin-button,
+  .statin.bw::-webkit-inner-spin-button{-webkit-appearance:none;margin:0;}
+  .statin:focus{border-color:var(--hot);color:var(--hot);}
+  @media (max-width: 430px){
+    .stats{gap:3px;}
+    .stat{padding:2px 4.5px;font-size:9.5px;gap:2.5px;}
+    .statin{width:50px;font-size:9.5px;padding:1px 2.5px;}
+    .statin.bw{width:32px;}
+  }
+
+  .tabs{padding:7px 0 6px;}
+  .tabrow{display:flex;gap:6px;background:var(--card);border:1px solid var(--line);border-radius:14px;
+    padding:4px;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;}
+  .tabrow::-webkit-scrollbar{display:none;}
+  .tab{flex:1 0 auto;min-width:62px;border:0;background:transparent;color:var(--muted);cursor:pointer;
+    font-family:'Barlow Condensed',sans-serif;font-weight:600;font-size:15.5px;padding:7px 6px;border-radius:10px;
+    transition:.16s;white-space:nowrap;text-align:center;}
+  .tab small{display:block;font-family:'Inter';font-weight:500;font-size:8.5px;letter-spacing:.03em;
+    text-transform:uppercase;opacity:.8;margin-top:1px;}
+  .tab.active{background:var(--hot);color:#1a0d09;}
+  .tab.reha.active{background:var(--cool);color:#06182b;}
+
+  .banner{display:none;border-radius:14px;padding:10px 13px;margin:4px 0 10px;font-size:12.5px;}
+  .banner.show{display:block;}
+  .banner.hot{background:rgba(255,90,60,.09);border:1px solid rgba(255,90,60,.4);color:#ffd8cf;}
+  .banner.cool{background:rgba(82,166,255,.1);border:1px solid rgba(82,166,255,.4);color:#d7ebff;}
+  .due-banner{background:rgba(255,180,84,.12);border:1px solid rgba(255,180,84,.45);color:#ffe4be;
+    border-radius:14px;padding:10px 12px;margin:0 0 10px;font-size:12px;display:flex;align-items:center;justify-content:space-between;gap:10px;}
+  .due-banner button{background:var(--warn);color:#1a0d09;border:0;border-radius:9px;padding:6px 10px;
+    font-family:'Barlow Condensed',sans-serif;font-weight:700;font-size:14px;cursor:pointer;flex:none;}
+
+  .ovintro{font-size:12.5px;color:var(--muted);margin:6px 2px 6px;}
+
+  .area{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--line);
+    border-radius:16px;padding:15px 14px;margin:10px 0;cursor:pointer;box-shadow:var(--shadow);}
+  .area .ai{font-family:'Barlow Condensed',sans-serif;font-weight:700;font-size:22px;color:var(--cool);min-width:24px;}
+  .area .at{flex:1;} .area .at h3{margin:0;font-family:'Barlow Condensed',sans-serif;font-weight:600;font-size:21px;}
+  .area .at .as{font-size:11.5px;color:var(--muted);margin-top:1px;}
+  .area .chev{color:var(--muted);font-size:24px;font-weight:300;}
+
+  .back{display:inline-flex;align-items:center;gap:6px;background:transparent;border:1px solid var(--line);
+    color:var(--soft);border-radius:11px;padding:7px 12px;margin:2px 0 6px;font:inherit;font-size:13px;font-weight:500;cursor:pointer;}
+
+  .card{background:var(--card);border:1px solid var(--line);border-radius:17px;padding:13px 13px 12px;margin:10px 0;box-shadow:var(--shadow);}
+  .chead{display:flex;align-items:flex-start;gap:9px;}
+  .num{font-family:'Barlow Condensed',sans-serif;font-weight:700;font-size:23px;color:var(--hot);line-height:1;min-width:22px;padding-top:2px;}
+  .cttl{flex:1;min-width:0;}
+  .cttl h3{margin:0;font-family:'Barlow Condensed',sans-serif;font-weight:600;font-size:20px;line-height:1.15;}
+  .muscle{font-size:11px;color:var(--muted);font-weight:500;margin-top:2px;}
+  .card-tools{display:flex;gap:4px;flex:none;}
+  .icon-btn{background:var(--card2);border:1px solid var(--line);color:var(--soft);border-radius:8px;
+    width:28px;height:28px;display:grid;place-items:center;font-size:13px;cursor:pointer;padding:0;}
+  .icon-btn:active{background:var(--hot);color:#1a0d09;border-color:var(--hot);}
+  .icon-btn.del:active{background:var(--danger);color:#fff;border-color:var(--danger);}
+
+  .meta-pills{display:flex;gap:5px;flex-wrap:wrap;margin:7px 0 6px;}
+  .pill{font-size:10.5px;padding:2px 8px;border-radius:999px;background:var(--card2);border:1px solid var(--line);color:var(--soft);}
+  .pill.egym{background:rgba(82,166,255,.11);border-color:rgba(82,166,255,.35);color:#b7dcff;cursor:pointer;}
+  .pill.alert{background:rgba(255,180,84,.14);border-color:rgba(255,180,84,.5);color:var(--warn);cursor:pointer;font-weight:600;}
+
+  /* Standards Inline Box on Exercise Card */
+  .std-box{background:rgba(179,136,255,.07);border:1px solid rgba(179,136,255,.32);border-radius:11px;
+    padding:8px 10px;margin:6px 0 8px;font-size:11.5px;color:#dfd3f7;}
+  .std-box-top{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:3px;}
+  .std-box-top b{color:#fff;}
+  .std-tag{font-size:10px;background:rgba(179,136,255,.2);color:#e6d8ff;padding:1px 6px;border-radius:6px;font-weight:600;}
+  .std-box-sub{color:var(--soft);font-size:11px;line-height:1.35;}
+  .std-box-sub b{color:#d8c2ff;}
+  .std-apply{margin-top:6px;display:flex;gap:6px;align-items:center;justify-content:space-between;flex-wrap:wrap;}
+  .std-apply-btn{background:rgba(179,136,255,.2);border:1px solid var(--purple);color:#efe6ff;
+    border-radius:8px;padding:4px 9px;font-family:'Barlow Condensed',sans-serif;font-weight:700;
+    font-size:13px;cursor:pointer;}
+  .std-apply-btn:active{background:var(--purple);color:#140924;}
+
+  .how{color:var(--soft);font-size:12.5px;margin:6px 0 9px;}
+
+  .sets{display:flex;flex-direction:column;gap:6px;}
+  .set{border:1px solid var(--line);border-radius:12px;padding:8px 9px;background:#181b21;transition:.15s;}
+  .set.done{border-color:var(--done);background:#14231b;}
+  .set-row1{display:flex;align-items:center;gap:7px;flex-wrap:nowrap;}
+  .tick{width:28px;height:28px;border-radius:8px;border:2px solid var(--line);background:transparent;
+    display:grid;place-items:center;cursor:pointer;flex:none;color:var(--muted);font-weight:700;font-size:15px;}
+  .set.done .tick{background:var(--done);border-color:var(--done);color:#0c1f16;}
+  .lab{font-family:'Barlow Condensed',sans-serif;font-weight:600;font-size:15.5px;min-width:52px;white-space:nowrap;}
+  .set.warm .lab{color:var(--cool);}
+
+  .set-inputs{display:flex;align-items:center;gap:5px;margin-left:auto;}
+  .inp-grp{display:inline-flex;align-items:center;background:var(--field);border:1px solid var(--line);
+    border-radius:8px;padding:2px 5px;gap:3px;}
+  .inp-grp:focus-within{border-color:var(--hot);}
+  .inp-grp input{width:46px;background:transparent;border:0;color:var(--ink);font:inherit;font-size:13px;
+    font-weight:600;text-align:center;outline:none;padding:2px 0;}
+  .inp-grp span{font-size:10px;color:var(--muted);font-weight:500;}
+  .set-del{background:transparent;border:0;color:var(--muted);font-size:15px;cursor:pointer;padding:2px 4px;line-height:1;}
+  .set-del:active{color:var(--danger);}
+
+  .std-line{display:flex;justify-content:space-between;align-items:center;font-size:10.5px;color:var(--muted);margin-top:4px;padding-left:35px;}
+  .std-line .diff-up{color:var(--done);font-weight:600;}
+  .std-line .diff-dn{color:var(--warn);font-weight:600;}
+
+  .card-foot{display:flex;gap:6px;margin-top:9px;flex-wrap:wrap;}
+  .mini-btn{flex:1 1 auto;background:var(--card2);border:1px solid var(--line);color:var(--soft);
+    border-radius:9px;padding:7px 8px;font-family:'Barlow Condensed',sans-serif;font-weight:600;
+    font-size:14px;cursor:pointer;text-align:center;white-space:nowrap;}
+  .mini-btn:active{background:var(--hot);color:#1a0d09;border-color:var(--hot);}
+  .mini-btn.std{border-color:rgba(47,181,116,.4);color:#9ce7bf;}
+  .mini-btn.hist{border-color:rgba(82,166,255,.4);color:#a9d4ff;}
+
+  .startbtn{width:100%;margin-top:7px;background:var(--card2);border:1px solid var(--cool);color:var(--cool);
+    border-radius:10px;padding:10px;font:inherit;font-weight:600;font-family:'Barlow Condensed',sans-serif;font-size:16.5px;cursor:pointer;}
+  .startbtn.sprint{border-color:var(--hot);color:var(--hot);}
+
+  .day-actions{display:flex;flex-direction:column;gap:8px;margin:14px 0 4px;}
+  .btn-primary{width:100%;background:var(--done);color:#091f14;border:0;border-radius:12px;padding:13px;
+    font-family:'Barlow Condensed',sans-serif;font-weight:700;font-size:18px;cursor:pointer;}
+  .btn-add{width:100%;background:rgba(82,166,255,.12);border:1px dashed var(--cool);color:var(--cool);
+    border-radius:12px;padding:11px;font-family:'Barlow Condensed',sans-serif;font-weight:700;font-size:17px;cursor:pointer;}
+  .btn-purple{width:100%;background:rgba(179,136,255,.18);border:1px solid var(--purple);color:#efe6ff;
+    border-radius:12px;padding:11px;font-family:'Barlow Condensed',sans-serif;font-weight:700;font-size:16.5px;cursor:pointer;}
+  .reset{display:block;width:100%;background:transparent;border:1px solid var(--line);color:var(--muted);
+    border-radius:12px;padding:11px;font:inherit;font-size:13px;font-weight:500;cursor:pointer;}
+
+  .panel{background:var(--card);border:1px solid var(--line);border-radius:17px;padding:16px 14px;margin:16px 0;}
+  .panel h2{font-family:'Barlow Condensed',sans-serif;font-weight:700;font-size:22px;margin:0 0 4px;}
+  .panel .lead{color:var(--muted);font-size:12px;margin-bottom:12px;}
+  .note{padding:10px 0;border-top:1px solid var(--line);}
+  .note:first-of-type{border-top:0;}
+  .note h4{margin:0 0 3px;font-size:13px;font-weight:600;color:var(--ink);display:flex;align-items:center;gap:8px;}
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--hot);flex:none;} .dot.b{background:var(--cool);} .dot.p{background:var(--purple);}
+  .note p{margin:0;color:var(--soft);font-size:12px;} .note p b{color:var(--ink);}
+  .backup-row{display:flex;gap:8px;margin-top:10px;}
+
+  /* FrameJump */
+  .v-box{background:var(--card2);border:1px dashed var(--line);border-radius:14px;padding:15px;text-align:center;margin-bottom:12px;}
+  video{width:100%;max-height:260px;border-radius:10px;background:#000;margin-top:10px;}
+  .f-controls{display:flex;gap:6px;margin-top:10px;justify-content:center;flex-wrap:wrap;}
+  .f-btn{background:var(--card2);border:1px solid var(--line);color:var(--ink);padding:8px 12px;border-radius:8px;font-family:'Barlow Condensed',sans-serif;font-weight:600;font-size:15px;cursor:pointer;}
+  .f-btn:active{background:var(--hot);color:#1a0d09;}
+  .f-btn.mark{background:var(--hot);color:#1a0d09;border:0;}
+  .res-box{background:var(--card2);border:1px solid var(--done);border-radius:14px;padding:15px;text-align:center;margin-top:12px;}
+  .res-val{font-family:'Barlow Condensed',sans-serif;font-size:42px;font-weight:700;color:var(--done);line-height:1;}
+  .res-sub{font-size:12px;color:var(--muted);margin-top:4px;}
+
+  /* Standards Modal Table */
+  .lvl-tabs{display:flex;gap:5px;margin:10px 0;}
+  .lvl-tab{flex:1;background:var(--field);border:1px solid var(--line);color:var(--soft);border-radius:9px;
+    padding:7px 4px;font-family:'Barlow Condensed',sans-serif;font-weight:700;font-size:14.5px;cursor:pointer;text-align:center;}
+  .lvl-tab small{display:block;font-family:'Inter';font-size:9px;font-weight:500;opacity:.8;}
+  .lvl-tab.active{background:var(--purple);color:#140924;border-color:var(--purple);}
+  .prog-bar{height:8px;background:var(--field);border-radius:99px;overflow:hidden;margin:6px 0;}
+  .prog-fill{height:100%;background:linear-gradient(90deg,var(--cool),var(--purple));border-radius:99px;}
+  .norm-row{border:1px solid var(--line);background:var(--field);border-radius:11px;padding:9px 10px;margin-bottom:7px;}
+  .norm-row-top{display:flex;justify-content:space-between;align-items:baseline;gap:8px;}
+  .norm-name{font-family:'Barlow Condensed',sans-serif;font-weight:700;font-size:17px;color:var(--ink);}
+  .norm-cat{font-size:10px;color:var(--muted);text-transform:uppercase;}
+  .norm-val{font-size:13.5px;font-weight:700;color:#d8c2ff;margin-top:2px;}
+  .norm-sub{font-size:11px;color:var(--soft);margin-top:2px;}
+
+  /* Modals */
+  .modal{position:fixed;inset:0;z-index:60;background:rgba(8,9,12,.76);-webkit-backdrop-filter:blur(3px);
+    backdrop-filter:blur(3px);display:flex;align-items:center;justify-content:center;padding:16px;}
+  .modal.hidden{display:none;}
+  .modal-card{width:100%;max-width:460px;max-height:88dvh;overflow-y:auto;background:var(--card);
+    border:1px solid var(--line);border-radius:18px;padding:18px;box-shadow:0 20px 60px rgba(0,0,0,.65);}
+  .modal-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;}
+  .modal-head h3{margin:0;font-family:'Barlow Condensed',sans-serif;font-weight:700;font-size:22px;}
+  .modal-close{background:var(--card2);border:1px solid var(--line);color:var(--soft);width:30px;height:30px;border-radius:9px;cursor:pointer;font-size:16px;}
+
+  .form-group{margin-bottom:10px;}
+  .form-group label{display:block;font-size:11.5px;color:var(--muted);margin-bottom:4px;font-weight:500;}
+  .form-group input, .form-group select, .form-group textarea{width:100%;background:var(--field);
+    border:1px solid var(--line);color:var(--ink);border-radius:10px;padding:9px 10px;font:inherit;font-size:13.5px;outline:none;}
+  .form-group input:focus, .form-group select:focus, .form-group textarea:focus{border-color:var(--hot);}
+  .form-row{display:flex;gap:8px;}
+  .form-row > .form-group{flex:1;}
+  .chk-row{display:flex;align-items:center;gap:8px;margin:8px 0;font-size:13px;color:var(--soft);cursor:pointer;}
+  .chk-row input{width:18px;height:18px;accent-color:var(--cool);}
+
+  .pw-card{width:100%;max-width:340px;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px;}
+  .pw-card h3{margin:0 0 4px;font-family:'Barlow Condensed',sans-serif;font-weight:700;font-size:22px;}
+  .pw-card p{margin:0 0 14px;color:var(--muted);font-size:12.5px;}
+  .pw-card input{width:100%;background:var(--card2);border:1px solid var(--line);color:var(--ink);border-radius:12px;padding:12px;font:inherit;font-size:22px;text-align:center;letter-spacing:.4em;outline:none;}
+  .pw-err{color:var(--hot);font-size:12.5px;margin-top:9px;text-align:center;} .pw-err.hidden{display:none;}
+  .pw-actions{display:flex;gap:8px;margin-top:14px;}
+  .ghost{flex:1;background:transparent;border:1px solid var(--line);color:var(--muted);border-radius:11px;padding:10px;font:inherit;font-size:13px;font-weight:500;cursor:pointer;}
+  .pw-ok{flex:1;background:var(--hot);color:#1a0d09;border:0;border-radius:11px;padding:11px;font:inherit;font-weight:700;font-family:'Barlow Condensed',sans-serif;font-size:17px;cursor:pointer;}
+
+  /* History & Review items */
+  .hist-item{border:1px solid var(--line);background:var(--field);border-radius:11px;padding:9px 11px;margin-bottom:7px;font-size:12.5px;}
+  .hist-top{display:flex;justify-content:space-between;color:var(--muted);font-size:11px;margin-bottom:3px;}
+  .hist-val{color:var(--ink);font-weight:600;}
+  .rev-card{border:1px solid var(--line);background:var(--field);border-radius:12px;padding:11px;margin-bottom:9px;}
+  .rev-card.due{border-color:var(--warn);}
+  .rev-title{font-family:'Barlow Condensed',sans-serif;font-size:18px;font-weight:700;display:flex;justify-content:space-between;align-items:center;}
+  .rev-sub{font-size:11.5px;color:var(--soft);margin:4px 0 8px;}
+  .rev-inline{display:flex;gap:6px;align-items:center;margin-top:6px;}
+  .rev-inline input{flex:1;background:var(--card2);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:7px;font:inherit;font-size:13px;text-align:center;}
+  .rev-inline button{background:var(--cool);color:#06182b;border:0;border-radius:8px;padding:7px 10px;font-family:'Barlow Condensed',sans-serif;font-weight:700;font-size:14px;cursor:pointer;}
+
+  /* Toast */
+  .toast{position:fixed;top:calc(env(safe-area-inset-top) + 14px);left:50%;transform:translateX(-50%);
+    z-index:80;background:#172b20;border:1px solid var(--done);color:#d8ffe9;padding:9px 15px;
+    border-radius:999px;font-size:12.5px;font-weight:600;box-shadow:0 8px 24px rgba(0,0,0,.5);transition:.2s;text-align:center;max-width:92%;}
+  .toast.hidden{display:none;}
+
+  /* Floating Timer Overlay */
+  .rest{position:fixed;left:0;right:0;bottom:0;z-index:50;display:flex;justify-content:center;padding:0 12px calc(12px + env(safe-area-inset-bottom));pointer-events:none;}
+  .rest.hidden{display:none;}
+  .rest-card{pointer-events:auto;width:100%;max-width:536px;background:var(--card);border:1px solid var(--line);border-radius:18px;box-shadow:0 -8px 44px rgba(0,0,0,.55);padding:15px;}
+  .rest-head{font-family:'Barlow Condensed',sans-serif;font-weight:700;font-size:19px;margin-bottom:11px;display:flex;justify-content:space-between;align-items:baseline;gap:8px;}
+  .rest-opts{display:flex;gap:8px;margin-bottom:10px;}
+  .rest-opts button{flex:1;background:var(--card2);border:1px solid var(--line);color:var(--ink);border-radius:12px;padding:14px 6px;font-family:'Barlow Condensed',sans-serif;font-weight:600;font-size:20px;cursor:pointer;}
+  .rest-opts button:active{background:var(--hot);color:#1a0d09;}
+  .custom-wrap{display:flex;gap:8px;margin-bottom:10px;}
+  .custom-wrap input{flex:1;background:var(--card2);border:1px solid var(--line);color:var(--ink);border-radius:12px;padding:11px;font:inherit;font-size:17px;text-align:center;outline:none;}
+  .custom-wrap button{background:var(--hot);color:#1a0d09;border:0;border-radius:12px;padding:0 18px;font-weight:700;font-family:'Barlow Condensed',sans-serif;font-size:17px;cursor:pointer;}
+  .rest-time{font-family:'Barlow Condensed',sans-serif;font-weight:700;font-size:54px;text-align:center;line-height:1;}
+  .rest-bar{height:8px;background:var(--card2);border-radius:99px;overflow:hidden;margin:11px 0 13px;}
+  #restFill{height:100%;width:100%;background:var(--hot);border-radius:99px;transition:width .35s linear;}
+  .run-actions{display:flex;gap:8px;}
+  .run-btn{flex:1;background:var(--card2);border:1px solid var(--line);color:var(--ink);border-radius:12px;padding:12px 4px;font:inherit;font-weight:600;cursor:pointer;font-family:'Barlow Condensed',sans-serif;font-size:16px;}
+  .run-btn.stop{background:var(--hot);color:#1a0d09;border-color:var(--hot);}
+  .hidden{display:none;}
+</style>
+</head>
+<body>
+<div id="toast" class="toast hidden"></div>
+
+<div class="wrap">
+  <div class="topbar">
+    <header>
+      <div class="header-top">
+        <div class="eyebrow">Volleyball · Kraft · Sprung · Wuchs</div>
+        <div class="top-btns">
+          <button class="std-top-btn" onclick="openStandardsModal()">📊 Normen</button>
+          <button id="chkBtn" class="chk-top-btn" onclick="openReviewModal()">🧠 Check <span id="chkBadge" class="badge hidden">0</span></button>
+          <button id="fjBtn" class="fj-top-btn" onclick="openFrameJumpTab()">📐 FrameJump</button>
+        </div>
+      </div>
+      <h1>DEIN TRAININGSPLAN</h1>
+      <div class="stats">
+        <span class="stat">Reach <b>243</b></span>
+        <span class="stat">jetzt <input id="nowReach" class="statin" value="~315–320" inputmode="text" oninput="updateMetaReach(this.value)"></span>
+        <span class="stat">Ziel <b>340–345</b></span>
+        <span class="stat">Gew. <input id="bwInput" class="statin bw" type="number" step="0.5" min="40" max="150" inputmode="decimal" value="71.5" onchange="updateBodyWeight(this.value)"><b>kg</b></span>
+        <span id="gymAgePill" class="stat click" onclick="openStandardsModal()">⏱ 6 Mon. · Anfänger</span>
+      </div>
+    </header>
+
+    <div class="tabs">
+      <div class="tabrow">
+        <button class="tab active" data-day="push">Tag 1<small>Push</small></button>
+        <button class="tab" data-day="pull">Tag 2<small>Pull</small></button>
+        <button class="tab" data-day="jump">Tag 3<small>Sprung</small></button>
+        <button class="tab" data-day="sprint">Sprint<small>20s / 60s</small></button>
+        <button class="tab" data-day="twice">2× Woche<small>Komplett</small></button>
+        <button class="tab reha" data-day="daily">Täglich<small>Reha & Wuchs</small></button>
+      </div>
+    </div>
+  </div>
+
+  <div class="scroll" id="scroll">
+    <div id="dueBannerSlot"></div>
+    <div id="banner" class="banner"></div>
+    <div id="plan"></div>
+
+    <div id="mainPanel" class="panel">
+      <h2>Wichtig · Athletik-Normen & Checks</h2>
+      <p class="lead">Körpergewicht, Gym-Dauer, Satzwerte & E-Gym-Max werden lokal gespeichert und live berechnet.</p>
+      <div class="note"><h4><span class="dot p"></span>Automatische Athletik-Normen (Excel-Tabelle)</h4>
+        <p>Basierend auf deinem <b>Körpergewicht (aktuell gespeichert)</b> und deiner laufenden <b>Gym-Zeit</b> (Start 04.06.2026 → automatisch Anfänger ≤ 1,5 J., Mittelstufe ≤ 3,5 J., Erfahren ≤ 7 J.) berechnet jede passende Übung ihr Tabellen-Ziel inkl. Arbeitsgewicht. Über <b>„📊 Normen“</b> siehst du alle 11 Normen auf einen Blick.</p></div>
+      <div class="note"><h4><span class="dot b"></span>Wann fragt die App nach E-Gym-Test & Übungswechsel?</h4>
+        <p><b>Alle 4 Wochen (28 Tage) oder nach 6 Einheiten:</b> Erinnerung zur neuen <b>E-Gym Maximalkraft-Messung</b>. <b>Alle 6 Wochen (42 Tage) oder nach 12 Einheiten / Plateau:</b> Mesozyklus-Check für Anpassung oder Übungsvariation.</p></div>
+      <div class="note"><h4><span class="dot b"></span>Meniskus zuerst</h4>
+        <p>Die Anfänger-Normen sind das <b>Ziel am Ende von 1,5 Jahren</b> (freie Langhantel). Steigere Gewichte nur bei sauberer Technik und schmerzfreiem Knie.</p></div>
+      <div class="note"><h4><span class="dot"></span>Backup deiner Daten</h4>
+        <p>Vor einem Datei-Update kannst du deinen kompletten Verlauf, dein Körpergewicht & eigene Übungen sichern.</p>
+        <div class="backup-row">
+          <button class="ghost" onclick="exportBackup()">⬇ Backup kopieren</button>
+          <button class="ghost" onclick="importBackup()">⬆ Backup einfügen</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Timer Overlay -->
+<div id="rest" class="rest hidden">
+  <div class="rest-card">
+    <div id="restChooser">
+      <div class="rest-head">Pause starten <span id="restFor"></span></div>
+      <div id="restOpts" class="rest-opts"></div>
+      <div id="customWrap" class="custom-wrap hidden">
+        <input id="customSec" type="number" inputmode="numeric" placeholder="Sekunden eingeben">
+        <button onclick="startCustomTimer()">Start</button>
+      </div>
+      <div style="display:flex;gap:8px;">
+        <button class="ghost" style="flex:1;padding:10px;" onclick="toggleCustomInput()">Eigene Zeit</button>
+        <button class="ghost" style="flex:1;padding:10px;" onclick="closeRest()">Überspringen</button>
+      </div>
+    </div>
+
+    <div id="restRun" class="hidden">
+      <div id="restTime" class="rest-time">01:30</div>
+      <div id="restSub" style="text-align:center;font-size:12.5px;color:var(--muted)">Satzpause</div>
+      <div class="rest-bar"><div id="restFill"></div></div>
+      <div class="run-actions">
+        <button class="run-btn" onclick="adjustTime(-5)">−5s</button>
+        <button class="run-btn" id="pauseBtn" onclick="toggleTimerPause()">Pause</button>
+        <button class="run-btn" onclick="adjustTime(5)">+5s</button>
+        <button class="run-btn stop" onclick="closeRest()">Stop</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Athletic Standards Calculator Modal -->
+<div id="stdModal" class="modal hidden">
+  <div class="modal-card">
+    <div class="modal-head">
+      <h3>📊 Athletik-Normen & Rechner</h3>
+      <button class="modal-close" onclick="closeStandardsModal()">✕</button>
+    </div>
+
+    <div class="form-row">
+      <div class="form-group">
+        <label>Dein Körpergewicht (kg)</label>
+        <input id="stdBwIn" type="number" step="0.5" min="40" max="150" inputmode="decimal" onchange="updateBodyWeight(this.value, true)">
+      </div>
+      <div class="form-group">
+        <label>Im Gym seit (Startdatum)</label>
+        <input id="stdStartIn" type="date" onchange="updateGymStart(this.value)">
+      </div>
+    </div>
+
+    <div id="stdStatusBox" class="rev-card" style="margin-bottom:8px;"></div>
+
+    <div class="lvl-tabs">
+      <button id="lvlBtn_beg" class="lvl-tab" onclick="setStandardsPreview('beg')">Anfänger<small>≤ 1,5 Jahre</small></button>
+      <button id="lvlBtn_mid" class="lvl-tab" onclick="setStandardsPreview('mid')">Mittelstufe<small>1,5 – 3,5 Jahre</small></button>
+      <button id="lvlBtn_adv" class="lvl-tab" onclick="setStandardsPreview('adv')">Erfahren<small>3,5 – 7+ Jahre</small></button>
+    </div>
+
+    <div id="stdTableBody"></div>
+
+    <div style="margin-top:10px;display:flex;flex-direction:column;gap:8px;">
+      <button class="btn-purple" onclick="applyAllStandardsToPlan()">⚡ Alle passenden Plan-Standards nach dieser Stufe setzen</button>
+      <button class="ghost" onclick="closeStandardsModal()">Schließen</button>
+    </div>
+  </div>
+</div>
+
+<!-- Add / Edit Exercise Modal -->
+<div id="exModal" class="modal hidden">
+  <div class="modal-card">
+    <div class="modal-head">
+      <h3 id="exModalTitle">Übung hinzufügen</h3>
+      <button class="modal-close" onclick="closeExModal()">✕</button>
+    </div>
+    <input type="hidden" id="exEditIdx" value="-1">
+    <div class="form-group" id="posWrap">
+      <label>Position im Plan</label>
+      <select id="exPos"></select>
+    </div>
+    <div class="form-group">
+      <label>Name der Übung</label>
+      <input id="exName" type="text" placeholder="z. B. Bulgarische Kniebeuge">
+    </div>
+    <div class="form-group">
+      <label>Ziel / Muskelgruppe</label>
+      <input id="exMuscle" type="text" placeholder="z. B. Beine · Po — Stabilität">
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label>Typ</label>
+        <select id="exKind">
+          <option value="strength">Kraft (kg & Wdh)</option>
+          <option value="plyo">Plyo / Körpergewicht</option>
+          <option value="timed">Timer (Halten / Dehnen)</option>
+          <option value="phased">Sprint-Intervall (20s / 60s)</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>Ziel-Bereich (Text)</label>
+        <input id="exRange" type="text" placeholder="z. B. 3×10–12">
+      </div>
+    </div>
+    <div class="form-group">
+      <label>Verknüpfung mit Athletik-Tabelle (optional)</label>
+      <select id="exStdKey">
+        <option value="">Keine Tabellen-Norm</option>
+        <option value="squat">Kniebeuge (Back Squat — 1RM)</option>
+        <option value="front_squat">Front Squat (~82 % Back Squat)</option>
+        <option value="deadlift_hip">Hip Thrust / Kreuzheben-Referenz</option>
+        <option value="deadlift_mtp">Mid-Thigh Pull / Kreuzheben-Referenz</option>
+        <option value="calf_stand">Wadenheben stehend (Langhantel 8 Wdh)</option>
+        <option value="calf_sit">Wadenheben sitzend (Soleus-Referenz)</option>
+        <option value="bench_incline">Schräg-Brustpresse / Bankdrücken-Referenz</option>
+        <option value="ohp">Schulterpresse / Schulterdrücken (OHP)</option>
+        <option value="pullup_lat">Latzug / Klimmzüge-Referenz</option>
+        <option value="hang_clean">Hang Clean (1RM)</option>
+        <option value="depth_jump">Depth Jump (RSI)</option>
+        <option value="sprint_30m">Sprints (30 m Referenz)</option>
+      </select>
+    </div>
+    <div class="form-row" id="newSetDefaults">
+      <div class="form-group">
+        <label>Sätze</label>
+        <input id="exSetCount" type="number" inputmode="numeric" value="3" min="1" max="15">
+      </div>
+      <div class="form-group">
+        <label>Std. Gewicht (kg)</label>
+        <input id="exDefW" type="number" inputmode="decimal" step="0.5" placeholder="z. B. 40">
+      </div>
+      <div class="form-group">
+        <label>Std. Wdh / Sek</label>
+        <input id="exDefR" type="number" inputmode="numeric" value="10">
+      </div>
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label>Einheit</label>
+        <select id="exUnit">
+          <option value="Wdh">Wdh</option>
+          <option value="Sek">Sek</option>
+          <option value="Sprünge">Sprünge</option>
+          <option value="Wdh/Seite">Wdh/Seite</option>
+          <option value="Durchgang">Durchgang</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>Pausen (Sek, mit Komma)</label>
+        <input id="exRest" type="text" value="60, 90, 120">
+      </div>
+    </div>
+    <label class="chk-row">
+      <input type="checkbox" id="exHasEgym" onchange="document.getElementById('egymFields').classList.toggle('hidden', !this.checked)">
+      Passendes E-Gym-Gerät im Gym vorhanden (4-Wochen-Max-Check)
+    </label>
+    <div id="egymFields" class="form-row hidden">
+      <div class="form-group">
+        <label>E-Gym Gerätename</label>
+        <input id="exEgymName" type="text" placeholder="z. B. E-Gym Beinstrecker">
+      </div>
+      <div class="form-group">
+        <label>Aktuelles E-Gym Max (kg)</label>
+        <input id="exEgymMax" type="number" inputmode="decimal" step="0.5" placeholder="z. B. 100">
+      </div>
+    </div>
+    <div class="form-group">
+      <label>Ausführung / Notiz</label>
+      <textarea id="exHow" rows="2" placeholder="Wichtige Technik-Hinweise..."></textarea>
+    </div>
+    <div class="pw-actions">
+      <button class="ghost" onclick="closeExModal()">Abbrechen</button>
+      <button class="pw-ok" onclick="saveExModal()">Speichern</button>
+    </div>
+  </div>
+</div>
+
+<!-- History Modal -->
+<div id="histModal" class="modal hidden">
+  <div class="modal-card">
+    <div class="modal-head">
+      <h3 id="histTitle">Entwicklung</h3>
+      <button class="modal-close" onclick="closeHistModal()">✕</button>
+    </div>
+    <div id="histBody"></div>
+    <div class="pw-actions">
+      <button class="ghost" onclick="closeHistModal()">Schließen</button>
+    </div>
+  </div>
+</div>
+
+<!-- Scientific Review & E-Gym Check Modal -->
+<div id="revModal" class="modal hidden">
+  <div class="modal-card">
+    <div class="modal-head">
+      <h3>🧠 E-Gym & Mesozyklus-Check</h3>
+      <button class="modal-close" onclick="closeReviewModal()">✕</button>
+    </div>
+    <p style="font-size:12px;color:var(--muted);margin:0 0 10px;">
+      <b>Wissenschaftliche Intervalle:</b> E-Gym Maximalkraft-Messung alle <b>4 Wochen (28 Tage)</b> oder nach <b>6 Einheiten</b>; Übungs-/Mesozyklus-Review alle <b>6 Wochen (42 Tage)</b>, nach <b>12 Einheiten</b> oder bei <b>Plateau</b>.
+    </p>
+    <div id="revBody"></div>
+    <div class="pw-actions">
+      <button class="ghost" onclick="closeReviewModal()">Schließen</button>
+    </div>
+  </div>
+</div>
+
+<!-- Password Modal -->
+<div id="pw" class="modal hidden">
+  <div class="pw-card">
+    <h3>Zurücksetzen bestätigen</h3>
+    <p>Passwort eingeben, um diesen Tab auf die Werkseinstellungen (Standard-Plan) zurückzusetzen.</p>
+    <input id="pwInput" type="password" inputmode="numeric" autocomplete="off" placeholder="••••••">
+    <div id="pwErr" class="pw-err hidden">Falsches Passwort</div>
+    <div class="pw-actions">
+      <button id="pwCancel" class="ghost">Abbrechen</button>
+      <button id="pwOk" class="pw-ok">Zurücksetzen</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const TODAY = () => new Date().toISOString().slice(0, 10);
+const DAYS_EGYM = 28;
+const SESSIONS_EGYM = 6;
+const DAYS_REVIEW = 42;
+const SESSIONS_REVIEW = 12;
+
+/* ---- Athletic Standards Database (exakt aus athletic_standards-v3.xlsx) ---- */
+const ATHLETIC_TABLE = [
+  {
+    key: 'squat', cat: 'Kraft: Unterkörper', name: 'Kniebeuge (Langhantel)', matchType: 'direct',
+    type: 'bw_1rm', factor: 1.0,
+    beg: { lo: 1.7, hi: 1.8, note: 'parallel, 1 Wdh' },
+    mid: { lo: 1.9, hi: 2.0, note: 'tief, 1 Wdh' },
+    adv: { lo: 2.05, hi: 2.2, note: 'tief, 1 Wdh' }
+  },
+  {
+    key: 'deadlift', cat: 'Kraft: Unterkörper', name: 'Kreuzheben (Deadlift)', matchType: 'similar',
+    type: 'bw_1rm', factor: 1.0,
+    beg: { lo: 1.75, hi: 1.85, note: '1 Wdh' },
+    mid: { lo: 2.3, hi: 2.4, note: '1 Wdh' },
+    adv: { lo: 2.4, hi: 2.6, note: '1 Wdh' }
+  },
+  {
+    key: 'calf_stand', cat: 'Kraft: Unterkörper', name: 'Wadenheben (Langhantel / Smith)', matchType: 'direct',
+    type: 'bw_reps', baseReps: 8, factor: 1.0,
+    beg: { lo: 1.1, hi: 1.2, note: '8 Wdh' },
+    mid: { lo: 1.6, hi: 1.7, note: '8 Wdh' },
+    adv: { lo: 2.0, hi: 2.1, note: '6–8 Wdh' }
+  },
+  {
+    key: 'hang_clean', cat: 'Gewichtheben', name: 'Umsetzen aus dem Hang (Hang Clean)', matchType: 'table_only',
+    type: 'bw_1rm', factor: 1.0,
+    beg: { lo: 0.9, hi: 0.9, note: '1 Wdh' },
+    mid: { lo: 1.15, hi: 1.25, note: '1 Wdh' },
+    adv: { lo: 1.45, hi: 1.6, note: '1 Wdh' }
+  },
+  {
+    key: 'bench', cat: 'Kraft: Oberkörper', name: 'Bankdrücken (Langhantel)', matchType: 'similar',
+    type: 'bw_1rm', factor: 1.0,
+    beg: { lo: 1.0, hi: 1.15, note: '1 Wdh' },
+    mid: { lo: 1.25, hi: 1.35, note: '1 Wdh' },
+    adv: { lo: 1.35, hi: 1.55, note: '1 Wdh' }
+  },
+  {
+    key: 'ohp', cat: 'Kraft: Oberkörper', name: 'Schulterdrücken (OHP stehend)', matchType: 'similar',
+    type: 'bw_reps', baseReps: 7, factor: 1.0,
+    beg: { lo: 0.5, hi: 0.5, note: '6–8 Wdh', reps: 7 },
+    mid: { lo: 0.65, hi: 0.7, note: '4–6 Wdh', reps: 5 },
+    adv: { lo: 0.75, hi: 0.8, note: '4–6 Wdh', reps: 5 }
+  },
+  {
+    key: 'pullup', cat: 'Kraft: Oberkörper', name: 'Klimmzüge (bzw. Latzug-Ref.)', matchType: 'similar',
+    type: 'pullup',
+    beg: { lo: 0, hi: 0, text: '10–14 Wdh (Eigengewicht)', totalLo: 1.0, totalHi: 1.0, reps: 12 },
+    mid: { lo: 0.3, hi: 0.35, text: '+0,30–0,35 × KG Zusatz (5–7 Wdh)', totalLo: 1.3, totalHi: 1.35, reps: 6 },
+    adv: { lo: 0.5, hi: 0.6, text: '+0,50–0,60 × KG Zusatz (5–8 Wdh)', totalLo: 1.5, totalHi: 1.6, reps: 6.5 }
+  },
+  {
+    key: 'broad_jump', cat: 'Plyometrie / Schnellkraft', name: 'Standweitsprung', matchType: 'table_only',
+    type: 'fixed',
+    beg: { text: '2,30 – 2,40 m' },
+    mid: { text: '2,40 – 2,55 m' },
+    adv: { text: '2,55 – 2,80 m' }
+  },
+  {
+    key: 'cmj', cat: 'Plyometrie / Schnellkraft', name: 'Countermovement Jump (CMJ)', matchType: 'framejump',
+    type: 'fixed',
+    beg: { text: '42 – 46 cm', lo: 42, hi: 46 },
+    mid: { text: '45 – 51 cm', lo: 45, hi: 51 },
+    adv: { text: '48 – 55 cm', lo: 48, hi: 55 }
+  },
+  {
+    key: 'depth_jump', cat: 'Plyometrie / Schnellkraft', name: 'Depth Jump (40–45 cm Box)', matchType: 'direct',
+    type: 'fixed',
+    beg: { text: 'RSI 2,1 – 2,2' },
+    mid: { text: 'RSI 2,25 – 2,4' },
+    adv: { text: 'RSI 2,4 – 2,7' }
+  },
+  {
+    key: 'sprint_30m', cat: 'Schnelligkeit / Sprint', name: 'Sprint 30 m', matchType: 'similar',
+    type: 'fixed',
+    beg: { text: '4,8 – 4,9 s' },
+    mid: { text: '4,5 – 4,6 s' },
+    adv: { text: '4,2 – 4,4 s' }
+  }
+];
+
+/* Mapping from exercise stdKey -> table row + optional similarity factor */
+const STD_MAPPINGS = {
+  squat:         { tableKey: 'squat',      factor: 1.0,  tag: 'Direkt (Tabelle)',           note: 'Freie Langhantel 1RM-Norm; per Epley auf deine Wdh umgerechnet.' },
+  front_squat:   { tableKey: 'squat',      factor: 0.82, tag: 'Ähnlich (~82 % Squat)',      note: 'Front Squat liegt typischerweise bei ~80–85 % der Back-Squat-Norm.' },
+  deadlift_hip:  { tableKey: 'deadlift',   factor: 1.0,  tag: 'Ähnlich (Kreuzheben-Ref.)',  note: 'Hintere-Kette-Referenz aus der Kreuzheben-Norm (E-Gym-Werte weichen gerätebedingt ab).' },
+  deadlift_mtp:  { tableKey: 'deadlift',   factor: 1.0,  tag: 'Ähnlich (Kreuzheben-Ref.)',  note: 'Isometrische Zugkette — Orientierung an der 1RM-Kreuzheben-Norm.' },
+  calf_stand:    { tableKey: 'calf_stand', factor: 1.0,  tag: 'Direkt (Tabelle 8 Wdh)',     note: 'Direkte 8-Wdh-Norm für stehendes Wadenheben (Langhantel/Smith).' },
+  calf_sit:      { tableKey: 'calf_stand', factor: 0.4,  tag: 'Ähnlich (~40 % stehend)',    note: 'Sitzendes Wadenheben (Soleus) liegt typisch bei ~35–45 % der stehenden Norm.' },
+  bench_incline: { tableKey: 'bench',      factor: 0.85, tag: 'Ähnlich (~85 % Bankdr.)',    note: 'Schrägbank ~85 % Flachbank (freie Langhantel-Ref.; E-Gym-Maschine hat andere Hebel).' },
+  ohp:           { tableKey: 'ohp',        factor: 1.0,  tag: 'Ähnlich (OHP-Norm)',         note: 'Abgeleitet vom stehenden Langhantel-Schulterdrücken (E-Gym-Maschine oft etwas höher).' },
+  pullup_lat:    { tableKey: 'pullup',     factor: 1.0,  tag: 'Ähnlich (Klimmzug-Ref.)',    note: 'Gesamtzuglast aus Klimmzug-Norm (Körpergewicht + Zusatz) als Latzug-Orientierung.' },
+  hang_clean:    { tableKey: 'hang_clean', factor: 1.0,  tag: 'Direkt (Tabelle)',           note: 'Direkte 1RM-Norm für Hang Clean.' },
+  depth_jump:    { tableKey: 'depth_jump', factor: 1.0,  tag: 'Direkt (RSI-Norm)',          note: 'Ziel-Reaktivitätsindex (RSI = Sprunghöhe / Bodenkontaktzeit).' },
+  sprint_30m:    { tableKey: 'sprint_30m', factor: 1.0,  tag: 'Ähnlich (30m-Norm)',         note: 'Schnelligkeits-Benchmark über 30 m für Springer.' }
+};
+
+function roundHalf(x){ return Math.round(x * 2) / 2; }
+function epleyWork(oneRm, reps){ return reps <= 1 ? oneRm : oneRm / (1 + reps / 30); }
+function epley1RM(w, reps){ return reps <= 1 ? w : w * (1 + reps / 30); }
+
+function getGymExperience(){
+  const startStr = (state && state.meta && state.meta.gymStartDate) ? state.meta.gymStartDate : '2026-06-04';
+  const d1 = new Date(startStr + 'T00:00:00');
+  const d2 = new Date(TODAY() + 'T00:00:00');
+  const days = Math.max(0, Math.floor((d2 - d1) / 86400000));
+  const months = +(days / 30.4375).toFixed(1);
+  const years = +(months / 12).toFixed(2);
+  let levelKey = 'beg', levelName = 'Anfänger', nextLabel = 'Mittelstufe (18 Mon.)', pct = Math.min(100, (months / 18) * 100);
+  if(months >= 42){
+    levelKey = 'adv'; levelName = 'Erfahren'; nextLabel = 'Top-Norm (84 Mon.)'; pct = Math.min(100, ((months - 42) / 42) * 100);
+  } else if(months >= 18){
+    levelKey = 'mid'; levelName = 'Mittelstufe'; nextLabel = 'Erfahren (42 Mon.)'; pct = Math.min(100, ((months - 18) / 24) * 100);
+  }
+  return { startStr, days, months, years, levelKey, levelName, nextLabel, pct };
+}
+
+function getTargetWorkReps(ex){
+  const workSets = (ex.sets || []).filter(s => !s.warm && s.r !== '' && !isNaN(parseFloat(s.r)));
+  if(!workSets.length) return 8;
+  const avg = workSets.reduce((a,s) => a + parseFloat(s.r), 0) / workSets.length;
+  return Math.max(1, Math.round(avg));
+}
+
+function computeExerciseStandard(ex, overrideLvl){
+  if(!ex.stdKey || !STD_MAPPINGS[ex.stdKey]) return null;
+  const map = STD_MAPPINGS[ex.stdKey];
+  const row = ATHLETIC_TABLE.find(r => r.key === map.tableKey);
+  if(!row) return null;
+
+  const bw = parseFloat(state.meta.bodyWeight) || 71.5;
+  const exp = getGymExperience();
+  const lvlKey = overrideLvl || exp.levelKey;
+  const lvlName = lvlKey === 'beg' ? 'Anfänger (≤1,5 J.)' : (lvlKey === 'mid' ? 'Mittelstufe (≤3,5 J.)' : 'Erfahren (≤7 J.)');
+  const cfg = row[lvlKey];
+  const targetReps = getTargetWorkReps(ex);
+
+  if(row.type === 'fixed'){
+    return {
+      isWeight: false, lvlName, tag: map.tag, note: map.note,
+      tableText: cfg.text, workText: null, suggestedW: null
+    };
+  }
+
+  let tableLo, tableHi, tableText, workLo, workHi;
+
+  if(row.type === 'bw_1rm'){
+    tableLo = bw * cfg.lo * map.factor;
+    tableHi = bw * cfg.hi * map.factor;
+    tableText = (Math.abs(tableLo - tableHi) < 0.05)
+      ? `${tableLo.toFixed(1)} kg (${cfg.note})`
+      : `${tableLo.toFixed(1)}–${tableHi.toFixed(1)} kg (${cfg.note})`;
+    workLo = epleyWork(tableLo, targetReps);
+    workHi = epleyWork(tableHi, targetReps);
+  } else if(row.type === 'bw_reps'){
+    tableLo = bw * cfg.lo * map.factor;
+    tableHi = bw * cfg.hi * map.factor;
+    const baseR = cfg.reps || row.baseReps || 8;
+    tableText = (Math.abs(tableLo - tableHi) < 0.05)
+      ? `${tableLo.toFixed(1)} kg (${cfg.note})`
+      : `${tableLo.toFixed(1)}–${tableHi.toFixed(1)} kg (${cfg.note})`;
+    if(Math.abs(targetReps - baseR) <= 1){
+      workLo = tableLo; workHi = tableHi;
+    } else {
+      workLo = epleyWork(epley1RM(tableLo, baseR), targetReps);
+      workHi = epleyWork(epley1RM(tableHi, baseR), targetReps);
+    }
+  } else if(row.type === 'pullup'){
+    const baseR = cfg.reps || 12;
+    const totLo = bw * cfg.totalLo;
+    const totHi = bw * cfg.totalHi;
+    if(lvlKey === 'beg'){
+      tableText = `10–14 Wdh (${bw.toFixed(1)} kg Eigengewicht)`;
+    } else {
+      const addLo = bw * cfg.lo, addHi = bw * cfg.hi;
+      tableText = `+${addLo.toFixed(1)}–${addHi.toFixed(1)} kg (Gesamt ${totLo.toFixed(1)}–${totHi.toFixed(1)} kg, ${cfg.reps} Wdh)`;
+    }
+    workLo = epleyWork(epley1RM(totLo, baseR), targetReps);
+    workHi = epleyWork(epley1RM(totHi, baseR), targetReps);
+  }
+
+  const suggestedW = roundHalf((workLo + workHi) / 2);
+  const workText = (Math.abs(workLo - workHi) < 0.3)
+    ? `~${roundHalf(workLo)} kg für ${targetReps} Wdh`
+    : `~${roundHalf(workLo)}–${roundHalf(workHi)} kg für ${targetReps} Wdh`;
+
+  const workSets = (ex.sets || []).filter(s => !s.warm && s.w !== '' && !isNaN(parseFloat(s.w)));
+  let progressPct = null;
+  if(workSets.length && suggestedW > 0){
+    const curMax = Math.max(...workSets.map(s => parseFloat(s.w)));
+    progressPct = Math.round((curMax / suggestedW) * 100);
+  }
+
+  return {
+    isWeight: true, lvlName, tag: map.tag, note: map.note,
+    tableText, workText, suggestedW, targetReps, progressPct
+  };
+}
+
+const STD_PHASES = [{n:'Übung',s:50,k:'w'},{n:'Pause',s:10,k:'r'}];
+const ISO_50 = [{n:'Isometrie Halten (90°)',s:50,k:'w'},{n:'Pause',s:60,k:'r'}];
+const HANG = [{n:'Hängen (Kopf gerade)',s:60,k:'w'},{n:'Pause',s:15,k:'r'},{n:'Hängen (Kopf vor/zurück)',s:60,k:'w'},{n:'Pause',s:15,k:'r'},{n:'Hängen (Beine leicht angehoben)',s:60,k:'w'}];
+const PLANK = [{n:'Planke',s:50,k:'w'},{n:'Pause',s:10,k:'r'},{n:'Seitenplanke links',s:30,k:'w'},{n:'Pause',s:5,k:'r'},{n:'Seitenplanke rechts',s:30,k:'w'}];
+const BAL = [{n:'Balancieren Links',s:120,k:'w'},{n:'Pause',s:10,k:'r'},{n:'Balancieren Rechts',s:120,k:'w'}];
+const SPRINT_PHASES = [{n:'⚡ Sprint (Max Power)',s:20,k:'w'},{n:'😮‍💨 Pause (Erholung)',s:60,k:'r'}];
+
+function mkSet(w, r, warm=false){
+  return {
+    w: w !== null && w !== undefined ? w : '',
+    r: r !== null && r !== undefined ? r : '',
+    stdW: w !== null && w !== undefined ? w : '',
+    stdR: r !== null && r !== undefined ? r : '',
+    warm: !!warm,
+    done: false
+  };
+}
+
+function mkEx(cfg){
+  const t = TODAY();
+  return Object.assign({
+    id: 'ex_' + Math.random().toString(36).slice(2,9),
+    kind: 'strength',
+    repUnit: 'Wdh',
+    rest: [60, 90],
+    stdKey: '',
+    hasEgym: false,
+    egymName: '',
+    egymMax: null,
+    lastEgymTest: t,
+    lastReview: t,
+    sessionsSinceTest: 0,
+    sessionsSinceReview: 0,
+    history: []
+  }, cfg);
+}
+
+const DEFAULT_PLAN = {
+  meta: {
+    nowReach: '~315–320',
+    bodyWeight: 71.5,
+    gymStartDate: '2026-06-04',
+    bwHistory: [{ date: '2026-12-04', bw: 71.5 }]
+  },
+  push: {
+    type: 'flat',
+    banner: { cls: 'hot', t: "<b>Tag 1 – Push (numerisch sortiert):</b> Grundübung 1 explosiv aufwärmen (55×9 → 66×6 → 88×2), am Ende Sprint-Block (20 s / 60 s)." },
+    exercises: [
+      mkEx({
+        name: "Kniebeuge (Box-Squat)",
+        muscle: "Beine · Po — Sprungkraft-Basis",
+        kind: "strength", repRange: "3×7–8", repUnit: "Wdh", rest: [150, 180, 210], stdKey: "squat",
+        how: "Hauptübung für den Sprung. Aufwärmen: 55×9 | 66×6 | 88×2 (explosiv). Arbeitssätze: 3×7–8, explosiver Aufwärtsimpuls. Bei Knie-Reizung Box nutzen.",
+        hasEgym: true, egymName: "E-Gym Squat", egymMax: 110,
+        sets: [mkSet(55,9,true), mkSet(66,6,true), mkSet(88,2,true), mkSet(85,8), mkSet(85,8), mkSet(85,7)]
+      }),
+      mkEx({
+        name: "Wadenheben sitzend (Soleus)",
+        muscle: "Waden · gebeugtes Knie — Sprung-Booster",
+        kind: "strength", repRange: "3×12–10", repUnit: "Wdh", rest: [60, 90], stdKey: "calf_sit",
+        how: "Knie ~90° gebeugt (isoliert den Soleus), volle Dehnung unten, ganz hoch auf die Ballen.",
+        hasEgym: false,
+        sets: [mkSet(20,12), mkSet(25,11), mkSet(25,10)]
+      }),
+      mkEx({
+        name: "Schräg-Brustpresse (E-Gym)",
+        muscle: "Obere Brust · Schulter · Trizeps",
+        kind: "strength", repRange: "3×10–12", repUnit: "Wdh", rest: [120, 150, 180], stdKey: "bench_incline",
+        how: "Griffe auf Brusthöhe, vorne fast strecken, kontrolliert zurückführen.",
+        hasEgym: true, egymName: "E-Gym Brustpresse", egymMax: 101,
+        sets: [mkSet(68,12), mkSet(72,11), mkSet(75,10)]
+      }),
+      mkEx({
+        name: "Schulterpresse (E-Gym)",
+        muscle: "Schultern · Trizeps — Schlagkraft",
+        kind: "strength", repRange: "3×15–10", repUnit: "Wdh", rest: [120, 150, 180], stdKey: "ohp",
+        how: "Griffe auf Schulterhöhe, gerade nach oben drücken, sauber absenken.",
+        hasEgym: true, egymName: "E-Gym Schulterpresse", egymMax: 82,
+        sets: [mkSet(48,15), mkSet(52,12), mkSet(55,10)]
+      }),
+      mkEx({
+        name: "Seitheben (Maschine)",
+        muscle: "Seitliche Schulter",
+        kind: "strength", repRange: "3×18–12", repUnit: "Wdh", rest: [45, 60],
+        how: "Sitzend, Drehpunkt auf Schulterhöhe, kontrolliert bis zur Waagerechten anheben.",
+        hasEgym: false,
+        sets: [mkSet(10,18), mkSet(15,15), mkSet(15,12)]
+      }),
+      mkEx({
+        name: "Trizeps-Pushdown einarmig (Kabel)",
+        muscle: "Trizeps",
+        kind: "strength", repRange: "3×15–10", repUnit: "Wdh", rest: [60, 90],
+        how: "Einarmig am Kabelturm (z. B. 29 kg + 5 kg Zusatz = 34 kg). Pause erst nach beiden Armen starten.",
+        hasEgym: false,
+        sets: [mkSet(29,15), mkSet(34,12), mkSet(34,10)]
+      }),
+      mkEx({
+        name: "⚡ Sprint-Block (Ende Training)",
+        muscle: "Explosivkraft · Antritt · Kondition",
+        kind: "phased", phases: SPRINT_PHASES, repRange: "5–6× (20s / 60s)", repUnit: "Sek", rest: [60], stdKey: "sprint_30m",
+        how: "20 Sekunden maximaler Sprint → 60 Sekunden lockere Pause (Gehen). 5–6 Durchgänge.",
+        hasEgym: false,
+        sets: [mkSet('',20), mkSet('',20), mkSet('',20), mkSet('',20), mkSet('',20), mkSet('',20)]
+      })
+    ]
+  },
+
+  pull: {
+    type: 'flat',
+    banner: { cls: 'hot', t: "<b>Tag 2 – Pull (numerisch sortiert):</b> Explosiver Einstieg → hintere Kette (Hip Thrust & Beinbeuger) → Rücken & Arme → Sprint-Block." },
+    exercises: [
+      mkEx({
+        name: "Explosiver Box-Step-Up",
+        muscle: "Bein einbeinig · Power — Absprungbein",
+        kind: "plyo", repRange: "4×5/Seite", repUnit: "Wdh/Seite", rest: [120, 150],
+        how: "Auf kniehohe Box: Standbein explosiv durchdrücken, Knie hochziehen, kontrolliert absteigen.",
+        hasEgym: false,
+        sets: [mkSet('',5), mkSet('',5), mkSet('',5), mkSet('',5)]
+      }),
+      mkEx({
+        name: "Hip Thrust (E-Gym)",
+        muscle: "Po · hintere Kette — Sprung & Knieschutz",
+        kind: "strength", repRange: "3×10–8", repUnit: "Wdh", rest: [120, 150, 180], stdKey: "deadlift_hip",
+        how: "Aufwärmen 78 kg × 10. Hüfte oben voll durchstrecken und Gesäß fest anspannen.",
+        hasEgym: true, egymName: "E-Gym Hip Thrust", egymMax: 155,
+        sets: [mkSet(78,10,true), mkSet(95,10), mkSet(101,9), mkSet(108,8)]
+      }),
+      mkEx({
+        name: "Beinbeuger liegend",
+        muscle: "Hamstrings — Knieschutz",
+        kind: "strength", repRange: "3×15–10", repUnit: "Wdh", rest: [60, 90],
+        how: "Bäuchlings, Fersen kontrolliert zum Gesäß ziehen, langsam ablassen.",
+        hasEgym: false,
+        sets: [mkSet(35,15), mkSet(40,12), mkSet(40,10)]
+      }),
+      mkEx({
+        name: "Latzug (E-Gym)",
+        muscle: "Latissimus · Bizeps",
+        kind: "strength", repRange: "3×12", repUnit: "Wdh", rest: [90, 120, 150], stdKey: "pullup_lat",
+        how: "Aufwärmen: 67×9 | 80×6 | 107×2. Etwas weiter als schulterbreit zur oberen Brust ziehen.",
+        hasEgym: true, egymName: "E-Gym Latzug", egymMax: 134,
+        sets: [mkSet(67,9,true), mkSet(80,6,true), mkSet(107,2,true), mkSet(85,12), mkSet(90,12), mkSet(93,12)]
+      }),
+      mkEx({
+        name: "Ruderzug (E-Gym)",
+        muscle: "Mittlerer Rücken · hintere Schulter",
+        kind: "strength", repRange: "3×10–8", repUnit: "Wdh", rest: [90, 120, 150],
+        how: "Aufrecht sitzen, Griff Richtung Bauchnabel ziehen, Schulterblätter aktiv zusammenführen.",
+        hasEgym: true, egymName: "E-Gym Ruderzug", egymMax: 101,
+        sets: [mkSet(68,10), mkSet(72,9), mkSet(75,8)]
+      }),
+      mkEx({
+        name: "Bizeps-Curl (E-Gym / Kurzhantel)",
+        muscle: "Bizeps",
+        kind: "strength", repRange: "3×15–10", repUnit: "Wdh", rest: [60, 75],
+        how: "E-Gym (ca. 19 kg bei 32 kg Max) oder freie Kurzhanteln (8–10 kg pro Hand). Oberarme fixiert halten.",
+        hasEgym: true, egymName: "E-Gym Bizeps", egymMax: 32,
+        sets: [mkSet(19,15), mkSet(19,12), mkSet(19,10)]
+      }),
+      mkEx({
+        name: "Rumpf-Rotation (E-Gym Rotator)",
+        muscle: "Schräge Bauchmuskeln — Schlag-Übertragung",
+        kind: "strength", repRange: "3×12/Seite", repUnit: "Wdh/Seite", rest: [45, 60],
+        how: "Kontrolliert aus der Rumpfmitte rotieren, 12 Wdh pro Seite mit 26 kg.",
+        hasEgym: true, egymName: "E-Gym Rotator", egymMax: 56,
+        sets: [mkSet(26,12), mkSet(26,12), mkSet(26,12)]
+      }),
+      mkEx({
+        name: "⚡ Sprint-Block (Ende Training)",
+        muscle: "Explosivkraft · Antritt · Kondition",
+        kind: "phased", phases: SPRINT_PHASES, repRange: "5–6× (20s / 60s)", repUnit: "Sek", rest: [60], stdKey: "sprint_30m",
+        how: "20 Sekunden maximaler Sprint → 60 Sekunden lockere Pause (Gehen). 5–6 Durchgänge.",
+        hasEgym: false,
+        sets: [mkSet('',20), mkSet('',20), mkSet('',20), mkSet('',20), mkSet('',20), mkSet('',20)]
+      })
+    ]
+  },
+
+  jump: {
+    type: 'flat',
+    banner: { cls: 'hot', t: "<b>Tag 3 – Sprung (Reihenfolge 0 → 13):</b> Isometrie (0) → Pogos (1) → Mid-Thigh (3) → Sprints (4) → Sprünge (5, 7) → Kraft & Schulter (9–13)." },
+    exercises: [
+      mkEx({
+        name: "Isometrische Kniebeuge / Spanish Squat",
+        muscle: "Quadrizeps · Patellasehne (Nr. 0 – Aktivierung)",
+        kind: "timed", phases: ISO_50, repRange: "1×50 Sek", repUnit: "Sek", rest: [60, 90],
+        how: "Knie ~90° halten und 50 Sekunden kräftig gegendrücken (Wandsitz / Spanish Squat) zur Sehnen-Aktivierung vor den Sprüngen.",
+        hasEgym: false,
+        sets: [mkSet('',50)]
+      }),
+      mkEx({
+        name: "Pogo-Hops (Aufwärmen)",
+        muscle: "Sprunggelenk-Elastizität (Nr. 1)",
+        kind: "plyo", repRange: "4×12", repUnit: "Wdh", rest: [45, 60],
+        how: "Steife Knöchelsprünge rein aus dem Sprunggelenk mit minimaler Bodenkontaktzeit.",
+        hasEgym: false,
+        sets: [mkSet('',12), mkSet('',12), mkSet('',12), mkSet('',12)]
+      }),
+      mkEx({
+        name: "Isometrischer Zug (Mid-Thigh Pull)",
+        muscle: "Ganze Streckkette · Explosivkraft (Nr. 3)",
+        kind: "plyo", repRange: "4×5 Sek", repUnit: "Sek", rest: [120, 150, 180], stdKey: "deadlift_mtp",
+        how: "Stange fixiert auf Oberschenkelmitte. 5 Sekunden mit maximaler Intention nach oben ziehen.",
+        hasEgym: false,
+        sets: [mkSet('',5), mkSet('',5), mkSet('',5), mkSet('',5)]
+      }),
+      mkEx({
+        name: "Beschleunigungen / Sprints",
+        muscle: "Explosivkraft · hintere Kette (Nr. 4)",
+        kind: "phased", phases: SPRINT_PHASES, repRange: "5–6× (20s / 60s)", repUnit: "Sek", rest: [60], stdKey: "sprint_30m",
+        how: "20 Sekunden maximaler Sprint → 60 Sekunden vollständige Pause. 5–6 Durchgänge.",
+        hasEgym: false,
+        sets: [mkSet('',20), mkSet('',20), mkSet('',20), mkSet('',20), mkSet('',20), mkSet('',20)]
+      }),
+      mkEx({
+        name: "Box Jump (45–60 cm)",
+        muscle: "Konzentrische Sprungkraft (Nr. 5)",
+        kind: "plyo", repRange: "4×4 Sprünge", repUnit: "Sprünge", rest: [90, 120, 150],
+        how: "Boxhöhe 45–60 cm. Variante 1: Hände in die Hüfte (kein Armschwung) ODER Variante 2: mit 5-kg-Kurzhanteln. Weich landen, absteigen.",
+        hasEgym: false,
+        sets: [mkSet(5,4), mkSet(5,4), mkSet(5,4), mkSet(5,4)]
+      }),
+      mkEx({
+        name: "Depth Jump / Drop Jump (Reaktivkraft)",
+        muscle: "Reaktivkraft · RSI (Nr. 7)",
+        kind: "plyo", repRange: "4×4 oder 5×3", repUnit: "Sprünge", rest: [90, 120], stdKey: "depth_jump",
+        how: "Von 30-cm-Box absteigen, kurz landen und sofort explosiv hochspringen (4×4 oder 5×3 mit Box-Erhöhung).",
+        hasEgym: false,
+        sets: [mkSet('',4), mkSet('',4), mkSet('',4), mkSet('',4)]
+      }),
+      mkEx({
+        name: "Front Squat / Kniebeuge",
+        muscle: "Beine · Rumpf — Kraftbasis (Nr. 9)",
+        kind: "strength", repRange: "3×4 oder 3×3", repUnit: "Wdh", rest: [150, 180, 210], stdKey: "front_squat",
+        how: "Aufwärmen: 30×8 | 40×6 | 50×2. Arbeitssätze: 3×4 oder 3×3 mit aufrechtem Oberkörper.",
+        hasEgym: true, egymName: "E-Gym Squat (Referenz)", egymMax: 110,
+        sets: [mkSet(30,8,true), mkSet(40,6,true), mkSet(50,2,true), mkSet(55,4), mkSet(60,4), mkSet(60,3)]
+      }),
+      mkEx({
+        name: "Beinstrecker sitzend (Maschine / E-Gym)",
+        muscle: "Quadrizeps (Nr. 10)",
+        kind: "strength", repRange: "3×15–10", repUnit: "Wdh", rest: [60, 90],
+        how: "Sitzend an der Maschine kontrolliert strecken (oben kurz halten) und langsam absenken.",
+        hasEgym: true, egymName: "E-Gym Beinstrecker", egymMax: 117,
+        sets: [mkSet(65,15), mkSet(70,12), mkSet(75,10)]
+      }),
+      mkEx({
+        name: "Wadenheben stehend (Smith Machine)",
+        muscle: "Waden · Gastrocnemius (Nr. 11)",
+        kind: "strength", repRange: "4×10–8", repUnit: "Wdh", rest: [60, 90], stdKey: "calf_stand",
+        how: "Stehend mit gestrecktem Knie in der Smith Machine (auf Stufe/Scheibe für volle Dehnung). E-Gym Wadentrainer (178 kg Max) als Referenz.",
+        hasEgym: true, egymName: "E-Gym Wadentrainer (Ref.)", egymMax: 178,
+        sets: [mkSet(60,10), mkSet(65,10), mkSet(70,9), mkSet(70,8)]
+      }),
+      mkEx({
+        name: "Innenrotation mit Gummiband (Spike-Whip)",
+        muscle: "Schlagkraft — Arm-Whip (Nr. 12)",
+        kind: "plyo", repRange: "3×12", repUnit: "Wdh", rest: [60, 90],
+        how: "Widerstandsband seitlich fixieren und die Schlagbewegung explosiv aus der Innenrotation peitschen.",
+        hasEgym: false,
+        sets: [mkSet('',12), mkSet('',12), mkSet('',12)]
+      }),
+      mkEx({
+        name: "Schulter-Außenrotation (Rotator-Cuff)",
+        muscle: "Schlagschulter schützen (Nr. 13)",
+        kind: "strength", repRange: "15 / 15 / 12", repUnit: "Wdh", rest: [45, 60],
+        how: "Kontrollierte Außenrotation mit leichtem Gewicht (4 kg × 15, 4 kg × 15, 5 kg × 12).",
+        hasEgym: false,
+        sets: [mkSet(4,15), mkSet(4,15), mkSet(5,12)]
+      })
+    ]
+  },
+
+  sprint: {
+    type: 'flat',
+    banner: { cls: 'hot', t: "<b>Sprint-Intervall-Workout:</b> 20 s maximaler Sprint gefolgt von 60 s Erholung (5–6 Durchgänge). Alle Timer-Funktionen aktiv." },
+    exercises: [
+      mkEx({
+        name: "Intervall Sprint 20s / 60s Pause",
+        muscle: "Explosivkraft · Antritt · Fastenbrechen",
+        kind: "phased", phases: SPRINT_PHASES, repRange: "5–6 Durchgänge", repUnit: "Sek", rest: [60], stdKey: "sprint_30m",
+        how: "20 Sekunden Vollgas (Sprint, Fahrradergometer oder gelenkschonende Band-/Step-Burpee-Intervalle), danach 60 Sekunden lockere Pause.",
+        hasEgym: false,
+        sets: [mkSet('',20), mkSet('',20), mkSet('',20), mkSet('',20), mkSet('',20), mkSet('',20)]
+      })
+    ]
+  },
+
+  twice: {
+    type: 'nav',
+    intro: "Kompletter 2-Tage-Plan (alle Übungen aus Push, Pull & Sprung vollständig auf 2 Einheiten verteilt — Oberkörper-Paare ideal im Supersatz):",
+    areas: [
+      {
+        id: 'a',
+        name: "Einheit A",
+        sub: "Konzentrische Sprungkraft, Squat & Push-Fokus",
+        exercises: [
+          mkEx({
+            name: "Isometrische Kniebeuge / Spanish Squat",
+            muscle: "Quadrizeps · Patellasehne (Sehnen-Aktivierung)",
+            kind: "timed", phases: ISO_50, repRange: "1×50 Sek", repUnit: "Sek", rest: [60, 90],
+            how: "Knie ~90° halten und 50 Sekunden kräftig gegendrücken zur Sehnen-Aktivierung vor den Sprüngen.",
+            hasEgym: false,
+            sets: [mkSet('',50)]
+          }),
+          mkEx({
+            name: "Pogo-Hops (Aufwärmen)",
+            muscle: "Sprunggelenk-Elastizität",
+            kind: "plyo", repRange: "4×12", repUnit: "Wdh", rest: [45, 60],
+            how: "Steife Knöchelsprünge rein aus dem Sprunggelenk mit minimaler Bodenkontaktzeit.",
+            hasEgym: false,
+            sets: [mkSet('',12), mkSet('',12), mkSet('',12), mkSet('',12)]
+          }),
+          mkEx({
+            name: "Isometrischer Zug (Mid-Thigh Pull)",
+            muscle: "Ganze Streckkette · Explosivkraft",
+            kind: "plyo", repRange: "4×5 Sek", repUnit: "Sek", rest: [120, 150, 180], stdKey: "deadlift_mtp",
+            how: "Stange fixiert auf Oberschenkelmitte. 5 Sekunden maximal nach oben ziehen.",
+            hasEgym: false,
+            sets: [mkSet('',5), mkSet('',5), mkSet('',5), mkSet('',5)]
+          }),
+          mkEx({
+            name: "Box Jump (45–60 cm)",
+            muscle: "Konzentrische Sprungkraft",
+            kind: "plyo", repRange: "4×4 Sprünge", repUnit: "Sprünge", rest: [90, 120, 150],
+            how: "Boxhöhe 45–60 cm. Hände in Hüfte ODER mit 5-kg-Kurzhanteln. Weich landen, absteigen.",
+            hasEgym: false,
+            sets: [mkSet(5,4), mkSet(5,4), mkSet(5,4), mkSet(5,4)]
+          }),
+          mkEx({
+            name: "Kniebeuge (Box-Squat)",
+            muscle: "Beine · Po — Sprungkraft-Basis",
+            kind: "strength", repRange: "3×7–8", repUnit: "Wdh", rest: [150, 180, 210], stdKey: "squat",
+            how: "Aufwärmen: 55×9 | 66×6 | 88×2 (explosiv). Arbeitssätze: 3×7–8, explosiver Aufwärtsimpuls.",
+            hasEgym: true, egymName: "E-Gym Squat", egymMax: 110,
+            sets: [mkSet(55,9,true), mkSet(66,6,true), mkSet(88,2,true), mkSet(85,8), mkSet(85,8), mkSet(85,7)]
+          }),
+          mkEx({
+            name: "Beinstrecker sitzend (E-Gym)",
+            muscle: "Quadrizeps",
+            kind: "strength", repRange: "3×15–10", repUnit: "Wdh", rest: [60, 90],
+            how: "Sitzend kontrolliert strecken (oben kurz halten) und langsam absenken.",
+            hasEgym: true, egymName: "E-Gym Beinstrecker", egymMax: 117,
+            sets: [mkSet(65,15), mkSet(70,12), mkSet(75,10)]
+          }),
+          mkEx({
+            name: "Wadenheben sitzend (Soleus)",
+            muscle: "Waden · gebeugtes Knie — Sprung-Booster",
+            kind: "strength", repRange: "3×12–10", repUnit: "Wdh", rest: [60, 90], stdKey: "calf_sit",
+            how: "Knie ~90° gebeugt, volle Dehnung unten, ganz hoch auf die Ballen.",
+            hasEgym: false,
+            sets: [mkSet(20,12), mkSet(25,11), mkSet(25,10)]
+          }),
+          mkEx({
+            name: "Schräg-Brustpresse (E-Gym) · Supersatz A",
+            muscle: "Obere Brust · Schulter · Trizeps (im Wechsel mit Ruderzug)",
+            kind: "strength", repRange: "3×10–12", repUnit: "Wdh", rest: [120, 150, 180], stdKey: "bench_incline",
+            how: "Im Supersatz mit Nr. 9 (Ruderzug) spart Zeit ohne Kraftverlust. Vorne fast strecken, kontrolliert zurück.",
+            hasEgym: true, egymName: "E-Gym Brustpresse", egymMax: 101,
+            sets: [mkSet(68,12), mkSet(72,11), mkSet(75,10)]
+          }),
+          mkEx({
+            name: "Ruderzug (E-Gym) · Supersatz A",
+            muscle: "Mittlerer Rücken · hintere Schulter (im Wechsel mit Brustpresse)",
+            kind: "strength", repRange: "3×10–8", repUnit: "Wdh", rest: [90, 120, 150],
+            how: "Im Supersatz mit Nr. 8 (Brustpresse). Aufrecht sitzen, Schulterblätter aktiv zusammenführen.",
+            hasEgym: true, egymName: "E-Gym Ruderzug", egymMax: 101,
+            sets: [mkSet(68,10), mkSet(72,9), mkSet(75,8)]
+          }),
+          mkEx({
+            name: "Seitheben (Maschine) · Supersatz B",
+            muscle: "Seitliche Schulter (im Wechsel mit Trizeps-Pushdown)",
+            kind: "strength", repRange: "3×18–12", repUnit: "Wdh", rest: [45, 60],
+            how: "Im Supersatz mit Nr. 11 (Trizeps). Drehpunkt auf Schulterhöhe, sauber bis zur Waagerechten.",
+            hasEgym: false,
+            sets: [mkSet(10,18), mkSet(15,15), mkSet(15,12)]
+          }),
+          mkEx({
+            name: "Trizeps-Pushdown einarmig (Kabel) · Supersatz B",
+            muscle: "Trizeps (im Wechsel mit Seitheben)",
+            kind: "strength", repRange: "3×15–10", repUnit: "Wdh", rest: [60, 90],
+            how: "Im Supersatz mit Nr. 10 (Seitheben). 29 kg + 5 kg Zusatz = 34 kg; Pause erst nach beiden Armen.",
+            hasEgym: false,
+            sets: [mkSet(29,15), mkSet(34,12), mkSet(34,10)]
+          }),
+          mkEx({
+            name: "Rumpf-Rotation (E-Gym Rotator)",
+            muscle: "Schräge Bauchmuskeln — Schlag-Übertragung",
+            kind: "strength", repRange: "3×12/Seite", repUnit: "Wdh/Seite", rest: [45, 60],
+            how: "Kontrolliert aus der Rumpfmitte rotieren, 12 Wdh pro Seite mit 26 kg.",
+            hasEgym: true, egymName: "E-Gym Rotator", egymMax: 56,
+            sets: [mkSet(26,12), mkSet(26,12), mkSet(26,12)]
+          }),
+          mkEx({
+            name: "⚡ Sprint-Block (Abschluss Einheit A)",
+            muscle: "Explosivkraft · Antritt · Kondition",
+            kind: "phased", phases: SPRINT_PHASES, repRange: "5–6× (20s / 60s)", repUnit: "Sek", rest: [60], stdKey: "sprint_30m",
+            how: "20 Sekunden maximaler Sprint → 60 Sekunden lockere Pause (Gehen). 5–6 Durchgänge.",
+            hasEgym: false,
+            sets: [mkSet('',20), mkSet('',20), mkSet('',20), mkSet('',20), mkSet('',20), mkSet('',20)]
+          })
+        ]
+      },
+      {
+        id: 'b',
+        name: "Einheit B",
+        sub: "Reaktivkraft, Hintere Kette & Pull-/Schlag-Fokus",
+        exercises: [
+          mkEx({
+            name: "Isometrische Kniebeuge / Spanish Squat",
+            muscle: "Quadrizeps · Patellasehne (Knie-Aktivierung)",
+            kind: "timed", phases: ISO_50, repRange: "1×50 Sek", repUnit: "Sek", rest: [60, 90],
+            how: "Knie ~90° halten und 50 Sekunden kräftig gegendrücken zur Sehnen-Vorbereitung.",
+            hasEgym: false,
+            sets: [mkSet('',50)]
+          }),
+          mkEx({
+            name: "Explosiver Box-Step-Up",
+            muscle: "Bein einbeinig · Power — Absprungbein",
+            kind: "plyo", repRange: "4×5/Seite", repUnit: "Wdh/Seite", rest: [120, 150],
+            how: "Auf kniehohe Box: Standbein explosiv durchdrücken, Knie hoch, langsam absteigen.",
+            hasEgym: false,
+            sets: [mkSet('',5), mkSet('',5), mkSet('',5), mkSet('',5)]
+          }),
+          mkEx({
+            name: "Depth Jump / Drop Jump (30 cm Box)",
+            muscle: "Reaktivkraft · RSI",
+            kind: "plyo", repRange: "4×4 oder 5×3", repUnit: "Sprünge", rest: [90, 120], stdKey: "depth_jump",
+            how: "Von 30-cm-Box absteigen, kurz landen und sofort explosiv hochspringen (4×4 oder 5×3 mit Box-Erhöhung).",
+            hasEgym: false,
+            sets: [mkSet('',4), mkSet('',4), mkSet('',4), mkSet('',4)]
+          }),
+          mkEx({
+            name: "Front Squat",
+            muscle: "Beine · Rumpf — Kraftbasis",
+            kind: "strength", repRange: "3×4 oder 3×3", repUnit: "Wdh", rest: [150, 180, 210], stdKey: "front_squat",
+            how: "Aufwärmen: 30×8 | 40×6 | 50×2. Arbeitssätze: 3×4 oder 3×3. Bei Knie-Reizung zuerst hier 1 Satz reduzieren.",
+            hasEgym: true, egymName: "E-Gym Squat (Referenz)", egymMax: 110,
+            sets: [mkSet(30,8,true), mkSet(40,6,true), mkSet(50,2,true), mkSet(55,4), mkSet(60,4), mkSet(60,3)]
+          }),
+          mkEx({
+            name: "Hip Thrust (E-Gym)",
+            muscle: "Po · hintere Kette — Sprung & Knieschutz",
+            kind: "strength", repRange: "3×10–8", repUnit: "Wdh", rest: [120, 150, 180], stdKey: "deadlift_hip",
+            how: "Aufwärmen 78×10. Hüfte voll strecken, oben Po fest anspannen.",
+            hasEgym: true, egymName: "E-Gym Hip Thrust", egymMax: 155,
+            sets: [mkSet(78,10,true), mkSet(95,10), mkSet(101,9), mkSet(108,8)]
+          }),
+          mkEx({
+            name: "Beinbeuger liegend",
+            muscle: "Hamstrings — Knieschutz",
+            kind: "strength", repRange: "3×15–10", repUnit: "Wdh", rest: [60, 90],
+            how: "Fersen kontrolliert zum Po ziehen, langsam absenken.",
+            hasEgym: false,
+            sets: [mkSet(35,15), mkSet(40,12), mkSet(40,10)]
+          }),
+          mkEx({
+            name: "Wadenheben stehend (Smith Machine)",
+            muscle: "Waden · Gastrocnemius",
+            kind: "strength", repRange: "4×10–8", repUnit: "Wdh", rest: [60, 90], stdKey: "calf_stand",
+            how: "Stehend mit gestrecktem Knie in der Smith Machine (E-Gym Wadentrainer 178 kg als Referenz).",
+            hasEgym: true, egymName: "E-Gym Wadentrainer (Ref.)", egymMax: 178,
+            sets: [mkSet(60,10), mkSet(65,10), mkSet(70,9), mkSet(70,8)]
+          }),
+          mkEx({
+            name: "Latzug (E-Gym) · Supersatz A",
+            muscle: "Latissimus · Bizeps (im Wechsel mit Schulterpresse)",
+            kind: "strength", repRange: "3×12", repUnit: "Wdh", rest: [90, 120, 150], stdKey: "pullup_lat",
+            how: "Aufwärmen: 67×9 | 80×6 | 107×2. Arbeitssätze im Supersatz mit Nr. 9 (Schulterpresse).",
+            hasEgym: true, egymName: "E-Gym Latzug", egymMax: 134,
+            sets: [mkSet(67,9,true), mkSet(80,6,true), mkSet(107,2,true), mkSet(85,12), mkSet(90,12), mkSet(93,12)]
+          }),
+          mkEx({
+            name: "Schulterpresse (E-Gym) · Supersatz A",
+            muscle: "Schultern · Trizeps (im Wechsel mit Latzug)",
+            kind: "strength", repRange: "3×15–10", repUnit: "Wdh", rest: [120, 150, 180], stdKey: "ohp",
+            how: "Im Supersatz mit Nr. 8 (Latzug). Griffe auf Schulterhöhe gerade nach oben drücken.",
+            hasEgym: true, egymName: "E-Gym Schulterpresse", egymMax: 82,
+            sets: [mkSet(48,15), mkSet(52,12), mkSet(55,10)]
+          }),
+          mkEx({
+            name: "Bizeps-Curl (E-Gym / Kurzhantel)",
+            muscle: "Bizeps",
+            kind: "strength", repRange: "3×15–10", repUnit: "Wdh", rest: [60, 75],
+            how: "E-Gym (19 kg bei 32 kg Max) oder freie Kurzhanteln (8–10 kg pro Hand).",
+            hasEgym: true, egymName: "E-Gym Bizeps", egymMax: 32,
+            sets: [mkSet(19,15), mkSet(19,12), mkSet(19,10)]
+          }),
+          mkEx({
+            name: "Innenrotation mit Gummiband (Spike-Whip) · Supersatz B",
+            muscle: "Schlagkraft — Arm-Whip (im Wechsel mit Außenrotation)",
+            kind: "plyo", repRange: "3×12", repUnit: "Wdh", rest: [60, 90],
+            how: "Im Supersatz mit Nr. 12 (Rotator-Cuff). Explosiv aus der Innenrotation mit Gummiband peitschen.",
+            hasEgym: false,
+            sets: [mkSet('',12), mkSet('',12), mkSet('',12)]
+          }),
+          mkEx({
+            name: "Schulter-Außenrotation (Rotator-Cuff) · Supersatz B",
+            muscle: "Schlagschulter schützen (im Wechsel mit Spike-Whip)",
+            kind: "strength", repRange: "15 / 15 / 12", repUnit: "Wdh", rest: [45, 60],
+            how: "Im Supersatz mit Nr. 11 (Spike-Whip). Saubere Außenrotation mit 4 / 4 / 5 kg.",
+            hasEgym: false,
+            sets: [mkSet(4,15), mkSet(4,15), mkSet(5,12)]
+          }),
+          mkEx({
+            name: "⚡ Sprint-Block (Abschluss Einheit B)",
+            muscle: "Explosivkraft · Antritt · Kondition",
+            kind: "phased", phases: SPRINT_PHASES, repRange: "5–6× (20s / 60s)", repUnit: "Sek", rest: [60], stdKey: "sprint_30m",
+            how: "20 Sekunden maximaler Sprint → 60 Sekunden lockere Pause (Gehen). 5–6 Durchgänge.",
+            hasEgym: false,
+            sets: [mkSet('',20), mkSet('',20), mkSet('',20), mkSet('',20), mkSet('',20), mkSet('',20)]
+          })
+        ]
+      }
+    ]
+  },
+
+  daily: {
+    type: 'nav', reha: true,
+    intro: "Wähle einen Bereich. Zeit-Aufgaben haben eingebaute Phase-Timer.",
+    areas: [
+      {
+        id: 'wuchs', name: "Wuchs & Dekompression (Zakharov & Akhmetov)", sub: "Aushängen & Wirbelsäulen-Dehnung",
+        exercises: [
+          mkEx({ name:"Aushängen an der Stange (Турник)", muscle:"Wirbelsäulen-Dekompression", kind:"timed", phases:HANG, repRange:"3×60 Sek", repUnit:"Sek", rest:[15],
+            how:"An die Klimmzugstange hängen, Schultern entspannen. Kopf sanft vor/zurück bewegen.", sets:[mkSet('',180)] }),
+          mkEx({ name:"Katze-Kobra-Hund Zirkel", muscle:"Wirbelsäulen-Mobilität", kind:"timed", phases:STD_PHASES, repRange:"50s / 10s", repUnit:"Sek", rest:[10],
+            how:"Vierfüßlerstand: Katzenbuckel → Kobra → Herabschauender Hund.", sets:[mkSet('',50)] }),
+          mkEx({ name:"Pflug-Position (Ноги за голову)", muscle:"Rückenstrecker & LWS Dehnung", kind:"timed", phases:STD_PHASES, repRange:"50 Sek", repUnit:"Sek", rest:[10],
+            how:"Auf den Rücken legen, Beine über den Kopf nach hinten führen. Gewicht auf Schultern, nicht HWS!", sets:[mkSet('',50)] })
+        ]
+      },
+      {
+        id: 'kegel', name: "Kegel-Übungen & Rumpf", sub: "Beckenboden-Training + Planke-Serie",
+        exercises: [
+          mkEx({ name:"Langsame Anspannung (Halten)", muscle:"Beckenboden", kind:"timed", phases:STD_PHASES, repRange:"50s / 10s", repUnit:"Sek", rest:[10],
+            how:"Beckenboden anspannen, 5–10 s halten, locker lassen.", sets:[mkSet('',50)] }),
+          mkEx({ name:"Schnelle Kontraktionen", muscle:"Beckenboden · schnelle Fasern", kind:"timed", phases:STD_PHASES, repRange:"50s / 10s", repUnit:"Sek", rest:[10],
+            how:"Beckenboden schnell an- und wieder entspannen.", sets:[mkSet('',50)] }),
+          mkEx({ name:"Planke-Serie", muscle:"Rumpf · Stabilität", kind:"timed", phases:PLANK, repRange:"50s + 2×30s", repUnit:"Sek", rest:[10],
+            how:"Unterarmstütz 50 s gerade halten, danach Seitenplanke je 30 s pro Seite.", sets:[mkSet('',110)] })
+        ]
+      },
+      {
+        id: 'knie', name: "Knie & Reha", sub: "Meniskus, Propriozeption & Balance",
+        exercises: [
+          mkEx({ name:"Balancieren auf Halbkugel / Bosu", muscle:"Knie-Stabilität · Propriozeption", kind:"timed", phases:BAL, repRange:"2 Min/Seite", repUnit:"Sek", rest:[10],
+            how:"Einbeinig ruhig auf der umgedrehten Bosu-Halbkugel in leichter Beugung balancieren.", sets:[mkSet('',120)] }),
+          mkEx({ name:"Bein gestreckt – Band rein & raus", muscle:"Knie-Führung", kind:"plyo", repRange:"50 Wdh", repUnit:"Wdh", rest:[30,45],
+            how:"Kontrollierte Bewegung gegen den Widerstand des Gummibands.", sets:[mkSet('',50)] }),
+          mkEx({ name:"Wandsitz (Isometrie)", muscle:"Quadrizeps · Patella", kind:"timed", phases:[{n:'Wandsitz',s:120,k:'w'}], repRange:"2 Min", repUnit:"Sek", rest:[60],
+            how:"Rücken an die Wand lehnen, kontrolliert halten ohne Schmerz im Meniskus.", sets:[mkSet('',120)] })
+        ]
+      }
+    ]
+  }
+};
+
+const STORAGE_KEY = 'sprungplan_state_v19';
+
+function loadState(){
+  let s = null;
+  try { s = JSON.parse(localStorage.getItem(STORAGE_KEY)); } catch(e){}
+  if(!s){
+    s = JSON.parse(JSON.stringify(DEFAULT_PLAN));
+    try {
+      const prev = JSON.parse(localStorage.getItem('sprungplan_state_v18')) || JSON.parse(localStorage.getItem('sprungplan_state_v17'));
+      if(prev && prev.meta && prev.meta.nowReach) s.meta.nowReach = prev.meta.nowReach;
+    } catch(e){}
+  }
+  if(!s.meta) s.meta = {};
+  if(!s.meta.nowReach) s.meta.nowReach = '~315–320';
+  if(!s.meta.bodyWeight) s.meta.bodyWeight = 71.5;
+  if(!s.meta.gymStartDate) s.meta.gymStartDate = '2026-06-04';
+  if(!s.meta.bwHistory) s.meta.bwHistory = [{ date: TODAY(), bw: s.meta.bodyWeight }];
+  for(const k in DEFAULT_PLAN){
+    if(!s[k]) s[k] = JSON.parse(JSON.stringify(DEFAULT_PLAN[k]));
+  }
+  return s;
+}
+
+let state = loadState();
+let current = 'push';
+let stdPreviewLvl = null;
+
+function saveLocal(){
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+}
+
+function showToast(msg){
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.remove('hidden');
+  clearTimeout(window._toastT);
+  window._toastT = setTimeout(()=>t.classList.add('hidden'), 2600);
+}
+
+function updateMetaReach(val){
+  state.meta.nowReach = val;
+  saveLocal();
+}
+
+function updateBodyWeight(val, fromModal=false){
+  const v = parseFloat(val);
+  if(isNaN(v) || v < 35 || v > 200) return;
+  state.meta.bodyWeight = +v.toFixed(1);
+  if(!state.meta.bwHistory) state.meta.bwHistory = [];
+  const today = TODAY();
+  const last = state.meta.bwHistory[state.meta.bwHistory.length - 1];
+  if(last && last.date === today) last.bw = state.meta.bodyWeight;
+  else state.meta.bwHistory.push({ date: today, bw: state.meta.bodyWeight });
+  if(state.meta.bwHistory.length > 50) state.meta.bwHistory = state.meta.bwHistory.slice(-50);
+  saveLocal();
+  renderView();
+  if(fromModal) renderStandardsModalBody();
+  showToast(`Körpergewicht ${state.meta.bodyWeight} kg gespeichert — Normen aktualisiert`);
+}
+
+function updateGymStart(dateStr){
+  if(!dateStr) return;
+  state.meta.gymStartDate = dateStr;
+  stdPreviewLvl = null;
+  saveLocal();
+  renderView();
+  renderStandardsModalBody();
+  const exp = getGymExperience();
+  showToast(`Gym-Zeit: ${exp.months} Monate (${exp.levelName})`);
+}
+
+function getCurrentList(){
+  const st = state[current];
+  if(!st) return [];
+  if(st.type === 'flat') return st.exercises;
+  if(st.type === 'nav' && typeof st.view === 'number') return st.areas[st.view].exercises;
+  return [];
+}
+
+function daysSince(dateStr){
+  if(!dateStr) return 0;
+  const d1 = new Date(dateStr + 'T00:00:00');
+  const d2 = new Date(TODAY() + 'T00:00:00');
+  return Math.max(0, Math.floor((d2 - d1) / 86400000));
+}
+
+function checkExerciseDue(ex){
+  const dEgym = daysSince(ex.lastEgymTest);
+  const dRev = daysSince(ex.lastReview);
+  const egymDue = ex.hasEgym && (dEgym >= DAYS_EGYM || (ex.sessionsSinceTest || 0) >= SESSIONS_EGYM);
+  let plateau = false;
+  if(ex.history && ex.history.length >= 3 && ex.kind === 'strength'){
+    const h = ex.history.slice(-3);
+    if(h[0].maxW && h[0].maxW === h[1].maxW && h[1].maxW === h[2].maxW && h[0].summary === h[2].summary){
+      plateau = true;
+    }
+  }
+  const revDue = dRev >= DAYS_REVIEW || (ex.sessionsSinceReview || 0) >= SESSIONS_REVIEW || plateau;
+  return { egymDue, revDue, plateau, dEgym, dRev };
+}
+
+function getAllExercisesRef(){
+  const res = [];
+  ['push','pull','jump','sprint','twice','daily'].forEach(dayKey => {
+    const st = state[dayKey];
+    if(!st) return;
+    if(st.type === 'flat'){
+      st.exercises.forEach((ex, idx) => res.push({ dayKey, areaIdx: null, exIdx: idx, label: dayKey.toUpperCase(), ex }));
+    } else if(st.type === 'nav'){
+      st.areas.forEach((a, ai) => {
+        a.exercises.forEach((ex, idx) => res.push({ dayKey, areaIdx: ai, exIdx: idx, label: a.name, ex }));
+      });
+    }
+  });
+  return res;
+}
+
+function updateDueBadge(){
+  const all = getAllExercisesRef();
+  let count = 0;
+  all.forEach(item => {
+    const c = checkExerciseDue(item.ex);
+    if(c.egymDue || c.revDue) count++;
+  });
+  const btn = document.getElementById('chkBtn');
+  const badge = document.getElementById('chkBadge');
+  const slot = document.getElementById('dueBannerSlot');
+  if(count > 0){
+    btn.classList.add('due');
+    badge.textContent = count;
+    badge.classList.remove('hidden');
+    slot.innerHTML = `<div class="due-banner"><div><b>🔔 ${count} Check${count>1?'s':''} fällig:</b> E-Gym Maximalkraft-Messung oder Übungs-Review anstehend.</div><button onclick="openReviewModal()">Öffnen</button></div>`;
+  } else {
+    btn.classList.remove('due');
+    badge.classList.add('hidden');
+    slot.innerHTML = '';
+  }
+}
+
+/* ---- Rendering ---- */
+const planEl = document.getElementById('plan');
+const bannerEl = document.getElementById('banner');
+const mainPanel = document.getElementById('mainPanel');
+const fjBtn = document.getElementById('fjBtn');
+
+function esc(str){
+  return String(str || '').replace(/&/g,'&').replace(/</g,'<').replace(/>/g,'>').replace(/"/g,'"');
+}
+
+function renderHeaderStats(){
+  document.getElementById('nowReach').value = state.meta.nowReach || '~315–320';
+  const bwEl = document.getElementById('bwInput');
+  if(document.activeElement !== bwEl) bwEl.value = state.meta.bodyWeight;
+  const exp = getGymExperience();
+  const timeTxt = exp.months < 12 ? `${exp.months} Mon.` : `${exp.years} J.`;
+  document.getElementById('gymAgePill').innerHTML = `⏱ <b>${timeTxt}</b> · ${exp.levelName}`;
+}
+
+function renderView(){
+  renderHeaderStats();
+  bannerEl.className = 'banner';
+  bannerEl.innerHTML = '';
+  mainPanel.style.display = 'block';
+  fjBtn.classList.remove('active');
+  updateDueBadge();
+
+  if(current === 'framejump'){
+    mainPanel.style.display = 'none';
+    fjBtn.classList.add('active');
+    renderFrameJump();
+    return;
+  }
+
+  const meta = DEFAULT_PLAN[current], st = state[current];
+  if(!st) return;
+
+  if(meta && meta.banner){
+    bannerEl.className = 'banner show ' + meta.banner.cls;
+    bannerEl.innerHTML = meta.banner.t;
+  }
+
+  let html = '';
+  if(st.type === 'flat'){
+    html = st.exercises.map((ex, i) => exCard(ex, i, st.exercises.length)).join('');
+    html += renderDayFooter();
+  } else if(st.type === 'nav'){
+    if(typeof st.view === 'number' && st.areas[st.view]){
+      const a = st.areas[st.view];
+      html = `<button class="back" onclick="delete state['${current}'].view; saveLocal(); renderView();">‹ Zurück zur Übersicht</button>`;
+      html += `<div class="ovintro"><b>${esc(a.name)}</b> — ${esc(a.sub)}</div>`;
+      html += a.exercises.map((ex, i) => exCard(ex, i, a.exercises.length)).join('');
+      html += renderDayFooter();
+    } else {
+      html = `<div class="ovintro">${meta ? meta.intro : ''}</div>`;
+      html += st.areas.map((a, i) => `
+        <div class="area" onclick="state['${current}'].view=${i}; saveLocal(); renderView();">
+          <div class="ai">${i+1}</div>
+          <div class="at"><h3>${esc(a.name)}</h3><div class="as">${esc(a.sub)} · ${a.exercises.length} Übungen</div></div>
+          <div class="chev">›</div>
+        </div>
+      `).join('');
+      html += `<div class="day-actions"><button class="reset" onclick="openPw()">Werkseinstellungen wiederherstellen (Passwort)</button></div>`;
+    }
+  }
+  planEl.innerHTML = html;
+}
+
+function renderDayFooter(){
+  return `
+    <div class="day-actions">
+      <button class="btn-add" onclick="openExModal(-1)">+ Übung an beliebiger Stelle hinzufügen</button>
+      <button class="btn-primary" onclick="logCurrentSession()">✓ Training abschließen & Verlauf speichern</button>
+      <button class="reset" onclick="openPw()">Standard-Plan wiederherstellen (Passwort)</button>
+    </div>
+  `;
+}
+
+function exCard(ex, i, total){
+  const due = checkExerciseDue(ex);
+  const stdInfo = computeExerciseStandard(ex);
+  const showW = (ex.kind === 'strength') || ex.sets.some(s => s.w !== '' && s.w !== null && s.w !== undefined);
+  const restTxt = (ex.rest && ex.rest.length) ? ex.rest.join('/') + 's Pause' : '';
+  const histCount = ex.history ? ex.history.length : 0;
+
+  let pills = '';
+  if(ex.repRange) pills += `<span class="pill">Ziel: ${esc(ex.repRange)}</span>`;
+  if(restTxt) pills += `<span class="pill">${restTxt}</span>`;
+  if(ex.hasEgym){
+    pills += `<span class="pill egym" onclick="openReviewModal('${ex.id}')">⚡ E-Gym Max: ${ex.egymMax || '–'} kg</span>`;
+  }
+  if(due.egymDue){
+    pills += `<span class="pill alert" onclick="openReviewModal('${ex.id}')">🔔 E-Gym Max testen!</span>`;
+  } else if(due.revDue){
+    pills += `<span class="pill alert" onclick="openReviewModal('${ex.id}')">🔔 ${due.plateau?'Plateau':'6-Wo.'}-Check</span>`;
+  }
+
+  let stdBoxHtml = '';
+  if(stdInfo){
+    stdBoxHtml = `
+      <div class="std-box">
+        <div class="std-box-top">
+          <span>📊 <b>Norm (${esc(stdInfo.lvlName)}, ${state.meta.bodyWeight} kg):</b> ${esc(stdInfo.tableText)}</span>
+          <span class="std-tag">${esc(stdInfo.tag)}</span>
+        </div>
+        ${stdInfo.isWeight ? `
+          <div class="std-box-sub">
+            Empf. Arbeitsgewicht: <b>${esc(stdInfo.workText)}</b>${stdInfo.progressPct !== null ? ` · Aktuell: <b>${stdInfo.progressPct} %</b> vom Stufen-Ziel` : ''}
+          </div>
+          <div class="std-apply">
+            <span style="font-size:10.5px;color:var(--muted);flex:1;">${esc(stdInfo.note)}</span>
+            <button class="std-apply-btn" onclick="applyStdToExercise(${i})">📊 ${stdInfo.suggestedW} kg → Standard</button>
+          </div>
+        ` : `<div class="std-box-sub">${esc(stdInfo.note)}</div>`}
+      </div>
+    `;
+  }
+
+  let workNum = 0;
+  const setsHtml = ex.sets.map((s, j) => {
+    if(!s.warm) workNum++;
+    const label = s.warm ? 'Aufw.' : (ex.kind === 'phased' ? 'Sprint ' + workNum : (ex.kind === 'timed' ? 'Timer ' + workNum : 'Satz ' + workNum));
+    const stdW = (s.stdW !== '' && s.stdW !== undefined && s.stdW !== null) ? s.stdW : '';
+    const stdR = (s.stdR !== '' && s.stdR !== undefined && s.stdR !== null) ? s.stdR : '';
+
+    let diffHtml = '';
+    if(showW && stdW !== '' && s.w !== '' && parseFloat(s.w) !== parseFloat(stdW)){
+      const d = +(parseFloat(s.w) - parseFloat(stdW)).toFixed(2);
+      diffHtml += `<span class="${d>0?'diff-up':'diff-dn'}">${d>0?'+':''}${d} kg</span> `;
+    }
+    if(stdR !== '' && s.r !== '' && parseFloat(s.r) !== parseFloat(stdR)){
+      const dr = +(parseFloat(s.r) - parseFloat(stdR)).toFixed(1);
+      diffHtml += `<span class="${dr>0?'diff-up':'diff-dn'}">${dr>0?'+':''}${dr} ${esc(ex.repUnit||'Wdh')}</span>`;
+    }
+    const stdText = (stdW !== '' ? stdW + ' kg × ' : '') + (stdR !== '' ? stdR + ' ' + (ex.repUnit||'Wdh') : '—');
+
+    return `
+      <div class="set ${s.done?'done':''} ${s.warm?'warm':''}">
+        <div class="set-row1">
+          <button class="tick" onclick="toggleSet(${i},${j})">${s.done?'✓':''}</button>
+          <span class="lab">${label}</span>
+          <div class="set-inputs">
+            ${showW ? `<div class="inp-grp"><input type="number" step="0.5" inputmode="decimal" value="${s.w}" placeholder="kg" onchange="updateSetVal(${i},${j},'w',this.value)"><span>kg</span></div>` : ''}
+            <div class="inp-grp"><input type="number" step="1" inputmode="numeric" value="${s.r}" placeholder="0" onchange="updateSetVal(${i},${j},'r',this.value)"><span>${esc(ex.repUnit||'Wdh')}</span></div>
+            <button class="set-del" title="Satz entfernen" onclick="removeSet(${i},${j})">×</button>
+          </div>
+        </div>
+        <div class="std-line">
+          <span>Standard: ${stdText}</span>
+          <span>${diffHtml}</span>
+        </div>
+        ${ex.kind === 'timed' ? `<button class="startbtn" onclick="startExerciseTimer(${i})">▶ Timer starten</button>` : ''}
+        ${ex.kind === 'phased' ? `<button class="startbtn sprint" onclick="startExerciseTimer(${i})">⚡ Sprint-Timer (20s / 60s)</button>` : ''}
+      </div>
+    `;
+  }).join('');
+
+  return `
+    <div class="card">
+      <div class="chead">
+        <div class="num">${i+1}</div>
+        <div class="cttl">
+          <h3>${esc(ex.name)}</h3>
+          <div class="muscle">${esc(ex.muscle)}</div>
+        </div>
+        <div class="card-tools">
+          <button class="icon-btn" title="Nach oben" onclick="moveEx(${i},-1)" ${i===0?'disabled style="opacity:.35"':''}>↑</button>
+          <button class="icon-btn" title="Nach unten" onclick="moveEx(${i},1)" ${i===total-1?'disabled style="opacity:.35"':''}>↓</button>
+          <button class="icon-btn" title="Bearbeiten" onclick="openExModal(${i})">✎</button>
+          <button class="icon-btn del" title="Löschen" onclick="deleteEx(${i})">🗑</button>
+        </div>
+      </div>
+      <div class="meta-pills">${pills}</div>
+      ${stdBoxHtml}
+      ${ex.how ? `<p class="how">${esc(ex.how)}</p>` : ''}
+      <div class="sets">${setsHtml}</div>
+      <div class="card-foot">
+        <button class="mini-btn" onclick="addSet(${i})">+ Satz</button>
+        <button class="mini-btn std" onclick="saveAsStandard(${i})">★ Als Standard</button>
+        <button class="mini-btn hist" onclick="openHistModal(${i})">📈 Verlauf (${histCount})</button>
+      </div>
+    </div>
+  `;
+}
+
+/* ---- Apply Athletic Standards to Exercise / Plan ---- */
+function applyStdToExercise(exIdx){
+  const ex = getCurrentList()[exIdx];
+  if(!ex) return;
+  const info = computeExerciseStandard(ex);
+  if(!info || !info.isWeight || !info.suggestedW) return;
+  ex.sets.forEach(s => {
+    if(!s.warm){
+      s.stdW = info.suggestedW;
+    }
+  });
+  saveLocal();
+  renderView();
+  showToast(`Standard für ${ex.name} auf ${info.suggestedW} kg gesetzt`);
+}
+
+function applyAllStandardsToPlan(){
+  const exp = getGymExperience();
+  const lvl = stdPreviewLvl || exp.levelKey;
+  const lvlName = lvl === 'beg' ? 'Anfänger' : (lvl === 'mid' ? 'Mittelstufe' : 'Erfahren');
+  if(!confirm(`Alle passenden Kraft-Standards im Plan auf Stufe „${lvlName}“ (bei ${state.meta.bodyWeight} kg) aktualisieren?\n\nDeine aktuellen Eingaben und dein Verlauf bleiben erhalten – nur die Standard-Zielwerte werden angepasst.`)) return;
+  let updated = 0;
+  getAllExercisesRef().forEach(item => {
+    const ex = item.ex;
+    if(!ex.stdKey) return;
+    const info = computeExerciseStandard(ex, lvl);
+    if(info && info.isWeight && info.suggestedW){
+      ex.sets.forEach(s => { if(!s.warm) s.stdW = info.suggestedW; });
+      updated++;
+    }
+  });
+  saveLocal();
+  closeStandardsModal();
+  renderView();
+  showToast(`✓ ${updated} Übungs-Standards nach Tabelle (${lvlName}) aktualisiert`);
+}
+
+/* ---- Standards Modal ---- */
+function openStandardsModal(){
+  const exp = getGymExperience();
+  stdPreviewLvl = exp.levelKey;
+  document.getElementById('stdBwIn').value = state.meta.bodyWeight;
+  document.getElementById('stdStartIn').value = state.meta.gymStartDate;
+  renderStandardsModalBody();
+  document.getElementById('stdModal').classList.remove('hidden');
+}
+
+function closeStandardsModal(){
+  document.getElementById('stdModal').classList.add('hidden');
+}
+
+function setStandardsPreview(lvl){
+  stdPreviewLvl = lvl;
+  renderStandardsModalBody();
+}
+
+function renderStandardsModalBody(){
+  const bw = parseFloat(state.meta.bodyWeight) || 71.5;
+  const exp = getGymExperience();
+  const lvl = stdPreviewLvl || exp.levelKey;
+
+  ['beg','mid','adv'].forEach(k => {
+    document.getElementById('lvlBtn_' + k).classList.toggle('active', k === lvl);
+  });
+
+  const bwHist = (state.meta.bwHistory || []).slice(-3).map(h => `${h.date}: ${h.bw} kg`).join(' · ');
+  document.getElementById('stdStatusBox').innerHTML = `
+    <div class="rev-title"><span>⏱ Im Gym seit ${exp.months} Monaten (${exp.years} J.)</span><span style="color:#d8c2ff">${exp.levelName}</span></div>
+    <div class="prog-bar"><div class="prog-fill" style="width:${exp.pct.toFixed(0)}%"></div></div>
+    <div class="rev-sub" style="margin:2px 0 0;">Fortschritt bis <b>${exp.nextLabel}</b> · Gewicht: <b>${bw} kg</b>${bwHist ? `<br><span style="font-size:10px;color:var(--muted)">Verlauf: ${esc(bwHist)}</span>` : ''}</div>
+  `;
+
+  const rowsHtml = ATHLETIC_TABLE.map(row => {
+    const cfg = row[lvl];
+    let mainVal = '', subVal = '';
+    if(row.type === 'bw_1rm'){
+      const lo = bw * cfg.lo, hi = bw * cfg.hi;
+      mainVal = Math.abs(lo - hi) < 0.05 ? `${lo.toFixed(1)} kg (${cfg.note})` : `${lo.toFixed(1)} – ${hi.toFixed(1)} kg (${cfg.note})`;
+      const w8lo = roundHalf(epleyWork(lo, 8)), w8hi = roundHalf(epleyWork(hi, 8));
+      subVal = `Faktor: ${cfg.lo}${cfg.hi !== cfg.lo ? '–' + cfg.hi : ''} × KG · ca. ${w8lo}${w8hi !== w8lo ? '–' + w8hi : ''} kg bei 8 Wdh`;
+    } else if(row.type === 'bw_reps'){
+      const lo = bw * cfg.lo, hi = bw * cfg.hi;
+      mainVal = Math.abs(lo - hi) < 0.05 ? `${lo.toFixed(1)} kg (${cfg.note})` : `${lo.toFixed(1)} – ${hi.toFixed(1)} kg (${cfg.note})`;
+      subVal = `Faktor: ${cfg.lo}${cfg.hi !== cfg.lo ? '–' + cfg.hi : ''} × KG direkt im angegebenen Wdh-Bereich`;
+    } else if(row.type === 'pullup'){
+      if(lvl === 'beg'){
+        mainVal = `10 – 14 Wdh (${bw.toFixed(1)} kg Eigengewicht)`;
+        subVal = `Latzug-Richtwert: ~${bw.toFixed(1)} kg × 12 Wdh`;
+      } else {
+        const aLo = bw * cfg.lo, aHi = bw * cfg.hi;
+        const tLo = bw * cfg.totalLo, tHi = bw * cfg.totalHi;
+        mainVal = `+${aLo.toFixed(1)} – ${aHi.toFixed(1)} kg Zusatz (${cfg.reps} Wdh)`;
+        subVal = `Gesamtlast (KG + Zusatz): ${tLo.toFixed(1)} – ${tHi.toFixed(1)} kg`;
+      }
+    } else {
+      mainVal = cfg.text;
+      subVal = row.key === 'cmj' ? 'Direkt messbar mit deinem FrameJump-Tool' : 'Unabhängig vom Körpergewicht';
+    }
+
+    return `
+      <div class="norm-row">
+        <div class="norm-row-top">
+          <span class="norm-name">${esc(row.name)}</span>
+          <span class="norm-cat">${esc(row.cat)}</span>
+        </div>
+        <div class="norm-val">${esc(mainVal)}</div>
+        <div class="norm-sub">${esc(subVal)}</div>
+      </div>
+    `;
+  }).join('');
+
+  document.getElementById('stdTableBody').innerHTML = rowsHtml;
+}
+
+/* ---- Set & Exercise Manipulation ---- */
+function toggleSet(exIdx, setIdx){
+  const list = getCurrentList();
+  const ex = list[exIdx];
+  if(!ex) return;
+  const wasDone = ex.sets[setIdx].done;
+  ex.sets[setIdx].done = !wasDone;
+  saveLocal();
+  renderView();
+  if(!wasDone && ex.kind !== 'phased' && ex.kind !== 'timed' && ex.rest && ex.rest.length > 0){
+    openRestChooser(ex.name, ex.rest);
+  }
+}
+
+function updateSetVal(exIdx, setIdx, field, val){
+  const ex = getCurrentList()[exIdx];
+  if(!ex || !ex.sets[setIdx]) return;
+  ex.sets[setIdx][field] = val === '' ? '' : parseFloat(val);
+  saveLocal();
+  renderView();
+}
+
+function addSet(exIdx){
+  const ex = getCurrentList()[exIdx];
+  if(!ex) return;
+  const last = ex.sets.length ? ex.sets[ex.sets.length - 1] : mkSet('', 10);
+  ex.sets.push(mkSet(last.w, last.r, false));
+  saveLocal();
+  renderView();
+  showToast('Satz hinzugefügt');
+}
+
+function removeSet(exIdx, setIdx){
+  const ex = getCurrentList()[exIdx];
+  if(!ex) return;
+  if(ex.sets.length <= 1){ showToast('Mindestens 1 Satz muss bleiben'); return; }
+  ex.sets.splice(setIdx, 1);
+  saveLocal();
+  renderView();
+}
+
+function saveAsStandard(exIdx){
+  const ex = getCurrentList()[exIdx];
+  if(!ex) return;
+  ex.sets.forEach(s => { s.stdW = s.w; s.stdR = s.r; });
+  saveLocal();
+  renderView();
+  showToast('Aktuelle Werte als neuer Standard gespeichert');
+}
+
+function moveEx(exIdx, dir){
+  const list = getCurrentList();
+  const target = exIdx + dir;
+  if(target < 0 || target >= list.length) return;
+  const tmp = list[exIdx];
+  list[exIdx] = list[target];
+  list[target] = tmp;
+  saveLocal();
+  renderView();
+}
+
+function deleteEx(exIdx){
+  const list = getCurrentList();
+  const ex = list[exIdx];
+  if(!ex) return;
+  if(!confirm(`Übung „${ex.name}“ wirklich löschen?`)) return;
+  list.splice(exIdx, 1);
+  saveLocal();
+  renderView();
+  showToast('Übung gelöscht');
+}
+
+/* ---- Add / Edit Exercise Modal ---- */
+function openExModal(exIdx){
+  const list = getCurrentList();
+  const posSel = document.getElementById('exPos');
+  posSel.innerHTML = `<option value="0">1. Position (Ganz oben)</option>` +
+    list.map((e, idx) => `<option value="${idx+1}">Nach ${idx+1}. ${esc(e.name)}</option>`).join('');
+
+  document.getElementById('exEditIdx').value = exIdx;
+  if(exIdx === -1){
+    document.getElementById('exModalTitle').textContent = 'Neue Übung hinzufügen';
+    document.getElementById('posWrap').classList.remove('hidden');
+    document.getElementById('newSetDefaults').classList.remove('hidden');
+    posSel.value = String(list.length);
+    document.getElementById('exName').value = '';
+    document.getElementById('exMuscle').value = '';
+    document.getElementById('exKind').value = 'strength';
+    document.getElementById('exRange').value = '3×10–12';
+    document.getElementById('exStdKey').value = '';
+    document.getElementById('exSetCount').value = 3;
+    document.getElementById('exDefW').value = '';
+    document.getElementById('exDefR').value = 10;
+    document.getElementById('exUnit').value = 'Wdh';
+    document.getElementById('exRest').value = '60, 90, 120';
+    document.getElementById('exHasEgym').checked = false;
+    document.getElementById('egymFields').classList.add('hidden');
+    document.getElementById('exEgymName').value = '';
+    document.getElementById('exEgymMax').value = '';
+    document.getElementById('exHow').value = '';
+  } else {
+    const ex = list[exIdx];
+    document.getElementById('exModalTitle').textContent = 'Übung bearbeiten';
+    document.getElementById('posWrap').classList.add('hidden');
+    document.getElementById('newSetDefaults').classList.add('hidden');
+    document.getElementById('exName').value = ex.name || '';
+    document.getElementById('exMuscle').value = ex.muscle || '';
+    document.getElementById('exKind').value = ex.kind || 'strength';
+    document.getElementById('exRange').value = ex.repRange || '';
+    document.getElementById('exStdKey').value = ex.stdKey || '';
+    document.getElementById('exUnit').value = ex.repUnit || 'Wdh';
+    document.getElementById('exRest').value = (ex.rest || [60,90]).join(', ');
+    document.getElementById('exHasEgym').checked = !!ex.hasEgym;
+    document.getElementById('egymFields').classList.toggle('hidden', !ex.hasEgym);
+    document.getElementById('exEgymName').value = ex.egymName || '';
+    document.getElementById('exEgymMax').value = ex.egymMax || '';
+    document.getElementById('exHow').value = ex.how || '';
+  }
+  document.getElementById('exModal').classList.remove('hidden');
+}
+
+function closeExModal(){ document.getElementById('exModal').classList.add('hidden'); }
+
+function saveExModal(){
+  const name = document.getElementById('exName').value.trim();
+  if(!name){ alert('Bitte einen Namen für die Übung eingeben.'); return; }
+  const list = getCurrentList();
+  const editIdx = parseInt(document.getElementById('exEditIdx').value, 10);
+  const kind = document.getElementById('exKind').value;
+  const stdKey = document.getElementById('exStdKey').value;
+  const restArr = document.getElementById('exRest').value.split(',').map(x=>parseInt(x.trim(),10)).filter(x=>x>0);
+  const hasEgym = document.getElementById('exHasEgym').checked;
+  const egymMaxVal = parseFloat(document.getElementById('exEgymMax').value);
+
+  if(editIdx === -1){
+    const count = Math.max(1, Math.min(15, parseInt(document.getElementById('exSetCount').value,10) || 3));
+    const dw = document.getElementById('exDefW').value;
+    const dr = document.getElementById('exDefR').value;
+    const sets = [];
+    for(let k=0;k<count;k++) sets.push(mkSet(dw !== '' ? parseFloat(dw) : '', dr !== '' ? parseFloat(dr) : 10, false));
+    const newEx = mkEx({
+      name,
+      muscle: document.getElementById('exMuscle').value.trim() || 'Individuell',
+      kind,
+      stdKey,
+      repRange: document.getElementById('exRange').value.trim(),
+      repUnit: document.getElementById('exUnit').value,
+      rest: restArr.length ? restArr : [60, 90],
+      how: document.getElementById('exHow').value.trim(),
+      hasEgym,
+      egymName: document.getElementById('exEgymName').value.trim() || ('E-Gym ' + name),
+      egymMax: !isNaN(egymMaxVal) ? egymMaxVal : null,
+      phases: kind === 'phased' ? SPRINT_PHASES : (kind === 'timed' ? [{n:name, s:parseInt(dr,10)||50, k:'w'}, {n:'Pause', s:60, k:'r'}] : undefined),
+      sets
+    });
+    const pos = Math.max(0, Math.min(list.length, parseInt(document.getElementById('exPos').value,10) || list.length));
+    list.splice(pos, 0, newEx);
+    showToast('Übung hinzugefügt');
+  } else {
+    const ex = list[editIdx];
+    ex.name = name;
+    ex.muscle = document.getElementById('exMuscle').value.trim();
+    ex.kind = kind;
+    ex.stdKey = stdKey;
+    ex.repRange = document.getElementById('exRange').value.trim();
+    ex.repUnit = document.getElementById('exUnit').value;
+    ex.rest = restArr.length ? restArr : [60, 90];
+    ex.how = document.getElementById('exHow').value.trim();
+    ex.hasEgym = hasEgym;
+    ex.egymName = document.getElementById('exEgymName').value.trim();
+    ex.egymMax = !isNaN(egymMaxVal) ? egymMaxVal : null;
+    if(kind === 'phased' && !ex.phases) ex.phases = SPRINT_PHASES;
+    if(kind === 'timed' && !ex.phases) ex.phases = STD_PHASES;
+    ex.lastReview = TODAY();
+    ex.sessionsSinceReview = 0;
+    showToast('Übung aktualisiert');
+  }
+  saveLocal();
+  closeExModal();
+  renderView();
+}
+
+/* ---- Log Workout & History ---- */
+function logCurrentSession(){
+  const list = getCurrentList();
+  let loggedCount = 0;
+  let newDue = false;
+  const today = TODAY();
+
+  list.forEach(ex => {
+    const doneSets = ex.sets.filter(s => s.done && !s.warm);
+    if(doneSets.length === 0) return;
+    loggedCount++;
+    const summary = doneSets.map(s => (s.w !== '' ? s.w + 'kg×' : '') + (s.r !== '' ? s.r : '?')).join(' | ');
+    const weights = doneSets.map(s => parseFloat(s.w)).filter(x => !isNaN(x));
+    const maxW = weights.length ? Math.max(...weights) : null;
+    if(!ex.history) ex.history = [];
+    ex.history.push({
+      date: today,
+      summary,
+      maxW,
+      bw: state.meta.bodyWeight,
+      setsCount: doneSets.length,
+      egymMax: ex.hasEgym ? ex.egymMax : null
+    });
+    if(ex.history.length > 40) ex.history = ex.history.slice(-40);
+    ex.sessionsSinceTest = (ex.sessionsSinceTest || 0) + 1;
+    ex.sessionsSinceReview = (ex.sessionsSinceReview || 0) + 1;
+    ex.sets.forEach(s => s.done = false);
+
+    const c = checkExerciseDue(ex);
+    if(c.egymDue || c.revDue) newDue = true;
+  });
+
+  if(loggedCount === 0){
+    showToast('Bitte zuerst mindestens 1 Arbeitssatz abhaken');
+    return;
+  }
+  saveLocal();
+  renderView();
+  showToast(`✓ ${loggedCount} Übung${loggedCount>1?'en':''} im Verlauf gespeichert!`);
+  if(newDue) setTimeout(() => openReviewModal(), 600);
+}
+
+function openHistModal(exIdx){
+  const ex = getCurrentList()[exIdx];
+  if(!ex) return;
+  document.getElementById('histTitle').textContent = '📈 ' + ex.name;
+  const body = document.getElementById('histBody');
+  const hist = (ex.history || []).slice().reverse();
+  const c = checkExerciseDue(ex);
+  const stdInfo = computeExerciseStandard(ex);
+
+  let html = `<div style="font-size:12px;color:var(--soft);margin-bottom:10px;">`;
+  if(stdInfo){
+    html += `📊 <b>Tabellen-Norm (${esc(stdInfo.lvlName)}):</b> ${esc(stdInfo.tableText)}${stdInfo.workText ? ' · ' + esc(stdInfo.workText) : ''}<br>`;
+  }
+  if(ex.hasEgym){
+    const leftD = Math.max(0, DAYS_EGYM - c.dEgym);
+    const leftS = Math.max(0, SESSIONS_EGYM - (ex.sessionsSinceTest||0));
+    html += `⚡ <b>${esc(ex.egymName||'E-Gym')}:</b> Aktuelles Max <b>${ex.egymMax||'–'} kg</b> (Nächster Test in ${leftD} Tg. / ${leftS} Einh.)<br>`;
+  }
+  const leftRevD = Math.max(0, DAYS_REVIEW - c.dRev);
+  html += `🧠 <b>Mesozyklus-Check:</b> in ${leftRevD} Tagen (${ex.sessionsSinceReview||0}/${SESSIONS_REVIEW} Einh.)`;
+  html += `</div>`;
+
+  if(hist.length === 0){
+    html += `<div class="hist-item" style="color:var(--muted);text-align:center;">Noch keine abgeschlossenen Einheiten geloggt.<br>Hake deine Sätze ab und drücke unten auf „✓ Training abschließen“.</div>`;
+  } else {
+    html += hist.map(h => `
+      <div class="hist-item">
+        <div class="hist-top"><span>${h.date}${h.bw?' · KG: '+h.bw+' kg':''}</span><span>${h.setsCount} Sätze${h.egymMax?' · E-Gym Max: '+h.egymMax+' kg':''}</span></div>
+        <div class="hist-val">${esc(h.summary)}</div>
+      </div>
+    `).join('');
+  }
+  body.innerHTML = html;
+  document.getElementById('histModal').classList.remove('hidden');
+}
+
+function closeHistModal(){ document.getElementById('histModal').classList.add('hidden'); }
+
+/* ---- Scientific Review & E-Gym Max Modal ---- */
+function openReviewModal(focusId){
+  const all = getAllExercisesRef();
+  const dueItems = [];
+  const upcomingEgym = [];
+
+  all.forEach(item => {
+    const c = checkExerciseDue(item.ex);
+    if(c.egymDue || c.revDue || item.ex.id === focusId){
+      dueItems.push({ ...item, c });
+    } else if(item.ex.hasEgym){
+      upcomingEgym.push({ ...item, c });
+    }
+  });
+
+  let html = '';
+  if(dueItems.length === 0){
+    html += `<div class="rev-card"><div class="rev-title">Alles im grünen Bereich ✓</div><div class="rev-sub">Aktuell ist noch kein 4-Wochen-E-Gym-Test oder 6-Wochen-Übungswechsel fällig. Unten kannst du deine E-Gym-Maximalwerte trotzdem jederzeit direkt aktualisieren.</div></div>`;
+  } else {
+    dueItems.forEach(item => {
+      const ex = item.ex;
+      const reason = [];
+      if(item.c.egymDue) reason.push(`E-Gym Maximalkraft-Messung fällig (${item.c.dEgym} Tg. / ${ex.sessionsSinceTest||0} Einh.)`);
+      if(item.c.plateau) reason.push(`Plateau erkannt (3× gleiches Gewicht)`);
+      else if(item.c.revDue) reason.push(`6-Wochen-Mesozyklus erreicht — Übung anpassen oder wechseln?`);
+      if(!reason.length) reason.push(`Manueller Check · E-Gym Max: ${ex.egymMax||'–'} kg`);
+
+      html += `
+        <div class="rev-card ${item.c.egymDue||item.c.revDue?'due':''}">
+          <div class="rev-title"><span>${esc(ex.name)}</span><span style="font-size:12px;color:var(--muted)">${esc(item.label)}</span></div>
+          <div class="rev-sub">${reason.join(' · ')}</div>
+          ${ex.hasEgym ? `
+            <div class="rev-inline">
+              <input id="egymIn_${ex.id}" type="number" step="0.5" inputmode="decimal" value="${ex.egymMax||''}" placeholder="Neues E-Gym Max (kg)">
+              <button onclick="saveNewEgymMax('${ex.id}')">Max speichern</button>
+            </div>
+          ` : ''}
+          <div class="card-foot" style="margin-top:8px;">
+            <button class="mini-btn" onclick="jumpAndEdit('${item.dayKey}', ${item.areaIdx}, ${item.exIdx})">✎ Übung ändern</button>
+            <button class="mini-btn std" onclick="confirmKeepEx('${ex.id}')">✓ Behalten (+6 Wo.)</button>
+          </div>
+        </div>
+      `;
+    });
+  }
+
+  if(upcomingEgym.length > 0){
+    html += `<h4 style="font-family:'Barlow Condensed',sans-serif;font-size:17px;margin:14px 0 6px;color:var(--cool);">Deine E-Gym Geräte (Countdown & Schnell-Update)</h4>`;
+    upcomingEgym.forEach(item => {
+      const ex = item.ex;
+      const leftD = Math.max(0, DAYS_EGYM - item.c.dEgym);
+      const leftS = Math.max(0, SESSIONS_EGYM - (ex.sessionsSinceTest||0));
+      html += `
+        <div class="rev-card">
+          <div class="rev-title"><span>${esc(ex.egymName || ex.name)}</span><span style="font-size:12px;color:var(--cool)">${ex.egymMax||'–'} kg</span></div>
+          <div class="rev-sub">${esc(item.label)} · Nächster Test in <b>${leftD} Tagen</b> oder <b>${leftS} Einheiten</b></div>
+          <div class="rev-inline">
+            <input id="egymIn_${ex.id}" type="number" step="0.5" inputmode="decimal" value="${ex.egymMax||''}" placeholder="Neues Max (kg)">
+            <button onclick="saveNewEgymMax('${ex.id}')">Aktualisieren</button>
+          </div>
+        </div>
+      `;
+    });
+  }
+
+  document.getElementById('revBody').innerHTML = html;
+  document.getElementById('revModal').classList.remove('hidden');
+}
+
+function closeReviewModal(){ document.getElementById('revModal').classList.add('hidden'); }
+function findExById(id){ return getAllExercisesRef().find(item => item.ex.id === id); }
+
+function saveNewEgymMax(exId){
+  const found = findExById(exId);
+  if(!found) return;
+  const inp = document.getElementById('egymIn_' + exId);
+  const val = parseFloat(inp.value);
+  if(isNaN(val) || val <= 0){ showToast('Bitte gültiges Gewicht eingeben'); return; }
+  const old = found.ex.egymMax;
+  found.ex.egymMax = val;
+  found.ex.lastEgymTest = TODAY();
+  found.ex.sessionsSinceTest = 0;
+  if(!found.ex.history) found.ex.history = [];
+  found.ex.history.push({ date: TODAY(), summary: `⚡ Neuer E-Gym Test: ${val} kg${old?' (vorher '+old+' kg)':''}`, maxW: val, bw: state.meta.bodyWeight, setsCount: 1, egymMax: val });
+  saveLocal();
+  renderView();
+  openReviewModal();
+  const rec70 = Math.round(val * 0.70);
+  showToast(`E-Gym Max ${val} kg gespeichert (Richtwert ~70%: ${rec70} kg)`);
+}
+
+function confirmKeepEx(exId){
+  const found = findExById(exId);
+  if(!found) return;
+  found.ex.lastReview = TODAY();
+  found.ex.sessionsSinceReview = 0;
+  if(found.ex.hasEgym && checkExerciseDue(found.ex).egymDue){
+    found.ex.lastEgymTest = TODAY();
+    found.ex.sessionsSinceTest = 0;
+  }
+  saveLocal();
+  renderView();
+  openReviewModal();
+  showToast('Übung bestätigt — nächster Check in 6 Wochen');
+}
+
+function jumpAndEdit(dayKey, areaIdx, exIdx){
+  closeReviewModal();
+  current = dayKey;
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.day === dayKey));
+  if(areaIdx !== null && state[dayKey].type === 'nav') state[dayKey].view = areaIdx;
+  renderView();
+  openExModal(exIdx);
+}
+
+/* ---- Reliable Timestamp-Based Timer + Audio Chime ---- */
+let restInterval = null, restEndTime = 0, restTimeLeft = 0, restTotalTime = 0, timerPaused = false, phasedQueue = [], currentPhaseIndex = 0;
+
+function playBeep(isFinal=false){
+  try{
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const now = ctx.currentTime;
+    const freqs = isFinal ? [660, 880, 1100] : [520, 740];
+    freqs.forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f, now + idx * 0.14);
+      gain.gain.setValueAtTime(0.18, now + idx * 0.14);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.14 + 0.22);
+      osc.connect(gain); gain.connect(ctx.destination);
+      osc.start(now + idx * 0.14);
+      osc.stop(now + idx * 0.14 + 0.24);
+    });
+  }catch(e){}
+}
+
+function startExerciseTimer(exIdx){
+  const ex = getCurrentList()[exIdx];
+  if(!ex) return;
+  if(ex.phases && ex.phases.length){
+    startPhasedTimer(ex.name, ex.phases);
+  } else {
+    const sec = (ex.sets[0] && parseInt(ex.sets[0].r, 10)) || 50;
+    openRestChooser(ex.name, [sec]);
+  }
+}
+
+function openRestChooser(name, restOpts){
+  phasedQueue = [];
+  document.getElementById('customWrap').classList.add('hidden');
+  document.getElementById('restFor').textContent = '· ' + name;
+  if(!restOpts || restOpts.length === 0) restOpts = [60, 90, 120];
+  document.getElementById('restOpts').innerHTML = restOpts.map(sec =>
+    `<button onclick="startCountDown(${sec}, 'Satzpause')">${sec}s</button>`
+  ).join('');
+  document.getElementById('restChooser').classList.remove('hidden');
+  document.getElementById('restRun').classList.add('hidden');
+  document.getElementById('rest').classList.remove('hidden');
+  if(restOpts.length === 1) startCountDown(restOpts[0], 'Timer');
+}
+
+function toggleCustomInput(){
+  const wrap = document.getElementById('customWrap');
+  wrap.classList.toggle('hidden');
+  if(!wrap.classList.contains('hidden')) document.getElementById('customSec').focus();
+}
+
+function startCustomTimer(){
+  const sec = parseInt(document.getElementById('customSec').value, 10);
+  if(sec && sec > 0) startCountDown(sec, 'Eigene Pause');
+}
+
+function startPhasedTimer(name, phases){
+  phasedQueue = phases.slice();
+  currentPhaseIndex = 0;
+  document.getElementById('restFor').textContent = '· ' + name;
+  document.getElementById('rest').classList.remove('hidden');
+  startCountDown(phasedQueue[0].s, phasedQueue[0].n);
+}
+
+function startCountDown(seconds, label="Satzpause"){
+  document.getElementById('restChooser').classList.add('hidden');
+  document.getElementById('restRun').classList.remove('hidden');
+  document.getElementById('restSub').textContent = label;
+  restTimeLeft = seconds;
+  restTotalTime = Math.max(1, seconds);
+  timerPaused = false;
+  restEndTime = Date.now() + restTimeLeft * 1000;
+  updateTimerUI();
+  runTimerLoop();
+}
+
+function runTimerLoop(){
+  if(restInterval) clearInterval(restInterval);
+  document.getElementById('pauseBtn').textContent = 'Pause';
+  restInterval = setInterval(() => {
+    if(timerPaused) return;
+    const rem = Math.max(0, Math.ceil((restEndTime - Date.now()) / 1000));
+    restTimeLeft = rem;
+    updateTimerUI();
+    if(restTimeLeft <= 0){
+      clearInterval(restInterval);
+      restInterval = null;
+      if(navigator.vibrate) navigator.vibrate([200, 100, 200]);
+      if(phasedQueue.length > 0 && currentPhaseIndex < phasedQueue.length - 1){
+        playBeep(false);
+        currentPhaseIndex++;
+        const p = phasedQueue[currentPhaseIndex];
+        startCountDown(p.s, p.n);
+      } else {
+        playBeep(true);
+        phasedQueue = [];
+        setTimeout(closeRest, 1200);
+      }
+    }
+  }, 250);
+}
+
+function adjustTime(seconds){
+  restTimeLeft = Math.max(0, restTimeLeft + seconds);
+  if(restTimeLeft > restTotalTime) restTotalTime = restTimeLeft;
+  if(!timerPaused) restEndTime = Date.now() + restTimeLeft * 1000;
+  updateTimerUI();
+}
+
+function updateTimerUI(){
+  const m = Math.floor(restTimeLeft / 60);
+  const s = restTimeLeft % 60;
+  document.getElementById('restTime').textContent = (m<10?'0':'') + m + ':' + (s<10?'0':'') + s;
+  const pct = Math.max(0, Math.min(100, (restTimeLeft / restTotalTime) * 100));
+  document.getElementById('restFill').style.width = pct + '%';
+}
+
+function toggleTimerPause(){
+  const btn = document.getElementById('pauseBtn');
+  if(!timerPaused){
+    timerPaused = true;
+    restTimeLeft = Math.max(0, Math.ceil((restEndTime - Date.now()) / 1000));
+    if(restInterval){ clearInterval(restInterval); restInterval = null; }
+    btn.textContent = 'Weiter';
+  } else {
+    timerPaused = false;
+    restEndTime = Date.now() + restTimeLeft * 1000;
+    runTimerLoop();
+  }
+}
+
+function closeRest(){
+  if(restInterval){ clearInterval(restInterval); restInterval = null; }
+  timerPaused = false;
+  phasedQueue = [];
+  document.getElementById('rest').classList.add('hidden');
+}
+
+/* ---- FrameJump (inkl. CMJ-Norm-Abgleich aus Excel-Tabelle) ---- */
+let takeOffTime = null, landingTime = null;
+function openFrameJumpTab(){
+  document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));
+  current = 'framejump';
+  renderView();
+}
+function renderFrameJump(){
+  const exp = getGymExperience();
+  const cmjRow = ATHLETIC_TABLE.find(r => r.key === 'cmj');
+  const cmjNorm = cmjRow[exp.levelKey].text;
+  planEl.innerHTML = `
+    <div class="card">
+      <div class="chead">
+        <div class="num" style="color:var(--warn)">📐</div>
+        <div class="cttl"><h3>FrameJump Sprunghöhen-Messer</h3><div class="muscle">Video-Flugzeit Analyse · CMJ-Norm (${exp.levelName}): ${cmjNorm}</div></div>
+      </div>
+      <p class="how">Nimm deinen Sprung auf (60–240 FPS empfohlen). Markiere den <b>letzten Bodenkontakt beim Absprung</b> und den <b>ersten Kontakt bei der Landung</b>.</p>
+      <div class="v-box">
+        <input type="file" id="videoInput" accept="video/*" style="display:none" onchange="loadVideo(event)">
+        <button class="f-btn mark" onclick="document.getElementById('videoInput').click()">📹 Video auswählen / aufnehmen</button>
+        <video id="vPlayer" controls playsinline class="hidden"></video>
+      </div>
+      <div id="frameControls" class="hidden">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+          <span style="font-size:12px;color:var(--muted)">Video-Framerate (FPS):</span>
+          <select id="fpsSelect" style="background:var(--card2);color:#fff;border:1px solid var(--line);padding:4px;border-radius:6px;">
+            <option value="60" selected>60 FPS (Standard HD)</option>
+            <option value="30">30 FPS</option>
+            <option value="120">120 FPS (SlowMo)</option>
+            <option value="240">240 FPS (Super SlowMo)</option>
+          </select>
+        </div>
+        <div class="f-controls">
+          <button class="f-btn" onclick="stepFrame(-5)">« -5 F</button>
+          <button class="f-btn" onclick="stepFrame(-1)">‹ -1 F</button>
+          <button class="f-btn" onclick="stepFrame(1)">+1 F ›</button>
+          <button class="f-btn" onclick="stepFrame(5)">+5 F »</button>
+        </div>
+        <div class="f-controls" style="margin-top:12px;">
+          <button class="f-btn mark" onclick="setTakeOff()">🚀 Absprung setzen</button>
+          <button class="f-btn mark" style="background:var(--cool);" onclick="setLanding()">🛬 Landung setzen</button>
+        </div>
+        <div class="res-box">
+          <div class="res-sub">Absprung: <b id="toTxt">Nicht gesetzt</b> | Landung: <b id="landTxt">Nicht gesetzt</b></div>
+          <div class="res-val" id="jumpResult">0.0 cm</div>
+          <div class="res-sub" id="flightTimeTxt">Flugzeit: 0.000 s</div>
+          <div class="res-sub" id="cmjNormTxt" style="color:#d8c2ff;margin-top:6px;">CMJ-Ziel (${exp.levelName}): ${cmjNorm}</div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+function loadVideo(e){
+  const f = e.target.files[0];
+  if(f){
+    const vp = document.getElementById('vPlayer');
+    vp.src = URL.createObjectURL(f);
+    vp.classList.remove('hidden');
+    document.getElementById('frameControls').classList.remove('hidden');
+  }
+}
+function stepFrame(frames){
+  const vp = document.getElementById('vPlayer');
+  const fps = parseFloat(document.getElementById('fpsSelect').value);
+  vp.pause();
+  vp.currentTime = Math.max(0, vp.currentTime + (frames / fps));
+}
+function setTakeOff(){
+  takeOffTime = document.getElementById('vPlayer').currentTime;
+  document.getElementById('toTxt').textContent = takeOffTime.toFixed(3) + ' s';
+  calculateJump();
+}
+function setLanding(){
+  landingTime = document.getElementById('vPlayer').currentTime;
+  document.getElementById('landTxt').textContent = landingTime.toFixed(3) + ' s';
+  calculateJump();
+}
+function calculateJump(){
+  if(takeOffTime !== null && landingTime !== null){
+    const ft = landingTime - takeOffTime;
+    if(ft > 0){
+      const cm = ((9.81 * ft * ft) / 8) * 100;
+      document.getElementById('jumpResult').textContent = cm.toFixed(1) + ' cm';
+      document.getElementById('flightTimeTxt').textContent = 'Flugzeit: ' + ft.toFixed(3) + ' s';
+      let rank = 'Aufbau (unter Anfänger-Norm 42 cm)';
+      if(cm >= 48) rank = '🔥 Erfahren-Niveau (48–55+ cm)';
+      else if(cm >= 45) rank = '⚡ Mittelstufen-Niveau (45–51 cm)';
+      else if(cm >= 42) rank = '✓ Anfänger-Norm erreicht (42–46 cm)';
+      document.getElementById('cmjNormTxt').textContent = 'Tabellen-Einordnung (CMJ): ' + rank;
+    } else {
+      document.getElementById('jumpResult').textContent = 'Fehler';
+      document.getElementById('flightTimeTxt').textContent = 'Landung muss nach Absprung liegen!';
+    }
+  }
+}
+
+/* ---- Backup Export / Import ---- */
+function exportBackup(){
+  const data = JSON.stringify(state);
+  if(navigator.clipboard){
+    navigator.clipboard.writeText(data).then(()=>showToast('Backup in Zwischenablage kopiert!'))
+      .catch(()=>prompt('Backup kopieren:', data));
+  } else {
+    prompt('Backup kopieren:', data);
+  }
+}
+function importBackup(){
+  const raw = prompt('Füge hier dein kopiertes JSON-Backup ein:');
+  if(!raw) return;
+  try{
+    const parsed = JSON.parse(raw);
+    if(!parsed.push || !parsed.pull) throw new Error('Ungültiges Format');
+    state = parsed;
+    saveLocal();
+    renderView();
+    showToast('Backup erfolgreich wiederhergestellt!');
+  }catch(e){
+    alert('Backup konnte nicht gelesen werden.');
+  }
+}
+
+/* ---- Password & Reset ---- */
+function openPw(){
+  document.getElementById('pwInput').value = '';
+  document.getElementById('pwErr').classList.add('hidden');
+  document.getElementById('pw').classList.remove('hidden');
+}
+function closePw(){ document.getElementById('pw').classList.add('hidden'); }
+document.getElementById('pwCancel').addEventListener('click', closePw);
+document.getElementById('pwOk').addEventListener('click', () => {
+  if(document.getElementById('pwInput').value === '845126'){
+    state[current] = JSON.parse(JSON.stringify(DEFAULT_PLAN[current]));
+    saveLocal();
+    closePw();
+    renderView();
+    showToast('Tab auf Standard zurückgesetzt');
+  } else {
+    document.getElementById('pwErr').classList.remove('hidden');
+  }
+});
+
+/* ---- Tabs Navigation ---- */
+document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => {
+  document.querySelectorAll('.tab').forEach(x => x.classList.remove('active'));
+  t.classList.add('active');
+  current = t.dataset.day;
+  renderView();
+}));
+
+renderView();
+</script>
+</body>
+</html>
