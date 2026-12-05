@@ -1,4 +1,5 @@
 [build]
+  command = "cp Trainingsplan2.0.html index.html"
   publish = "."
 
 # Startseite = Trainingsplan
