@@ -424,11 +424,14 @@
       <div id="restTime" class="rest-time">01:30</div>
       <div id="restSub" style="text-align:center;font-size:12.5px;color:var(--muted)">Satzpause</div>
       <div class="rest-bar"><div id="restFill"></div></div>
+      <div style="text-align:center;margin:-4px 0 9px;">
+        <button id="audioModeBtn" onclick="toggleTimerAudioMode()" style="background:var(--field);border:1px solid rgba(47,181,116,.45);color:#9ce7bf;border-radius:999px;padding:3px 10px;font-size:10.5px;font-weight:600;cursor:pointer;">🔊 Ton auch im Hintergrund / anderen Apps: AN</button>
+      </div>
       <div class="run-actions">
         <button class="run-btn" onclick="adjustTime(-5)">−5s</button>
         <button class="run-btn" id="pauseBtn" onclick="toggleTimerPause()">Pause</button>
         <button class="run-btn" onclick="adjustTime(5)">+5s</button>
-        <button class="run-btn" title="Tonsignal testen (stoppt keine Musik)" onclick="playBeep(true)">🔔</button>
+        <button class="run-btn" title="Tonsignal testen" onclick="playBeep(true)">🔔</button>
         <button class="run-btn stop" onclick="closeRest()">Stop</button>
       </div>
     </div>
@@ -1766,6 +1769,7 @@ function exCard(ex, i, total){
       diffHtml += `<span class="${dr>0?'diff-up':'diff-dn'}">${dr>0?'+':''}${dr} ${esc(ex.repUnit||'Wdh')}</span>`;
     }
     const stdText = (stdW !== '' ? stdW + ' kg × ' : '') + (stdR !== '' ? stdR + ' ' + (ex.repUnit||'Wdh') : '—');
+    const timerInfo = (ex.kind === 'timed' || ex.kind === 'phased') ? getTimerPlanForSet(ex, j) : null;
 
     return `
       <div class="set ${s.done?'done':''} ${s.warm?'warm':''}">
@@ -1773,17 +1777,17 @@ function exCard(ex, i, total){
           <button class="tick" onclick="toggleSet(${i},${j})">${s.done?'✓':''}</button>
           <span class="lab" title="Tippen: Aufwärmsatz ↔ Arbeitssatz" onclick="toggleWarmSet(${i},${j})">${label}</span>
           <div class="set-inputs">
-            ${showW ? `<div class="inp-grp"><input type="number" step="0.5" inputmode="decimal" value="${s.w}" placeholder="kg" onchange="updateSetVal(${i},${j},'w',this.value)"><span>kg</span></div>` : ''}
-            <div class="inp-grp"><input type="number" step="1" inputmode="numeric" value="${s.r}" placeholder="0" onchange="updateSetVal(${i},${j},'r',this.value)"><span>${esc(ex.repUnit||'Wdh')}</span></div>
+            ${showW ? `<div class="inp-grp"><input type="number" step="0.5" inputmode="decimal" value="${s.w}" placeholder="kg" oninput="onSetInputLive(${i},${j},'w',this.value)" onchange="updateSetVal(${i},${j},'w',this.value)"><span>kg</span></div>` : ''}
+            <div class="inp-grp"><input type="number" step="1" inputmode="numeric" value="${s.r}" placeholder="0" oninput="onSetInputLive(${i},${j},'r',this.value)" onchange="updateSetVal(${i},${j},'r',this.value)"><span>${esc(ex.repUnit||'Wdh')}</span></div>
             <button class="set-del" title="Satz entfernen" onclick="removeSet(${i},${j})">×</button>
           </div>
         </div>
         <div class="std-line">
           <span>Standard: ${stdText}</span>
-          <span>${diffHtml}</span>
+          <span id="stdDiff_${i}_${j}">${diffHtml}</span>
         </div>
-        ${ex.kind === 'timed' ? `<button class="startbtn" onclick="startExerciseTimer(${i})">▶ Timer starten</button>` : ''}
-        ${ex.kind === 'phased' ? `<button class="startbtn sprint" onclick="startExerciseTimer(${i})">⚡ Sprint-Timer (20s / 60s)</button>` : ''}
+        ${ex.kind === 'timed' ? `<button id="startBtn_${i}_${j}" class="startbtn" onclick="startExerciseTimer(${i},${j})">${esc(timerInfo.btnLabel)}</button>` : ''}
+        ${ex.kind === 'phased' ? `<button id="startBtn_${i}_${j}" class="startbtn sprint" onclick="startExerciseTimer(${i},${j})">${esc(timerInfo.btnLabel)}</button>` : ''}
       </div>
     `;
   }).join('');
@@ -1956,13 +1960,44 @@ function toggleWarmSet(exIdx, setIdx){
   showToast(ex.sets[setIdx].warm ? 'Als Aufwärmsatz markiert' : 'Als Arbeitssatz markiert');
 }
 
-function updateSetVal(exIdx, setIdx, field, val){
+function computeSetDiffHtml(ex, s){
+  const showW = (ex.kind === 'strength') || ex.sets.some(x => x.w !== '' && x.w !== null && x.w !== undefined);
+  const stdW = (s.stdW !== '' && s.stdW !== undefined && s.stdW !== null) ? s.stdW : '';
+  const stdR = (s.stdR !== '' && s.stdR !== undefined && s.stdR !== null) ? s.stdR : '';
+  let diffHtml = '';
+  if(showW && stdW !== '' && s.w !== '' && !isNaN(parseFloat(s.w)) && parseFloat(s.w) !== parseFloat(stdW)){
+    const d = +(parseFloat(s.w) - parseFloat(stdW)).toFixed(2);
+    diffHtml += `<span class="${d>0?'diff-up':'diff-dn'}">${d>0?'+':''}${d} kg</span> `;
+  }
+  if(stdR !== '' && s.r !== '' && !isNaN(parseFloat(s.r)) && parseFloat(s.r) !== parseFloat(stdR)){
+    const dr = +(parseFloat(s.r) - parseFloat(stdR)).toFixed(1);
+    diffHtml += `<span class="${dr>0?'diff-up':'diff-dn'}">${dr>0?'+':''}${dr} ${esc(ex.repUnit||'Wdh')}</span>`;
+  }
+  return diffHtml;
+}
+
+/* Live-Aktualisierung beim Tippen ohne Neu-Rendern (Tastatur bleibt offen & Timer-Button aktualisiert sofort!) */
+function onSetInputLive(exIdx, setIdx, field, val){
   const ex = getCurrentList()[exIdx];
   if(!ex || !ex.sets[setIdx]) return;
-  ex.sets[setIdx][field] = val === '' ? '' : parseFloat(val);
+  const parsed = val === '' ? '' : parseFloat(val);
+  ex.sets[setIdx][field] = (val !== '' && isNaN(parsed)) ? '' : parsed;
   syncLinked(ex, true);
   saveLocal();
-  renderView();
+
+  const diffEl = document.getElementById(`stdDiff_${exIdx}_${setIdx}`);
+  if(diffEl) diffEl.innerHTML = computeSetDiffHtml(ex, ex.sets[setIdx]);
+
+  if(field === 'r' && (ex.kind === 'timed' || ex.kind === 'phased')){
+    const btnEl = document.getElementById(`startBtn_${exIdx}_${setIdx}`);
+    if(btnEl) btnEl.textContent = getTimerPlanForSet(ex, setIdx).btnLabel;
+  }
+}
+
+function updateSetVal(exIdx, setIdx, field, val){
+  onSetInputLive(exIdx, setIdx, field, val);
+  const ex = getCurrentList()[exIdx];
+  if(ex && ex.kind === 'strength' && ex.stdKey) renderView();
 }
 
 function addSet(exIdx){
@@ -2914,18 +2949,135 @@ function jumpAndEdit(dayKey, areaIdx, exIdx){
   openExModal(exIdx);
 }
 
-/* ---- Persistent Timestamp-Based Timer + Non-Interrupting Background Chime ---- */
+/* ---- Dynamische Timer-Berechnung aus den Satz-Feldern + Hintergrund-Audio-Engine ---- */
 const TIMER_STORAGE_KEY = 'sprungplan_timer_v1';
-let restInterval = null, restEndTime = 0, restTimeLeft = 0, restTotalTime = 0, timerPaused = false, phasedQueue = [], currentPhaseIndex = 0;
+const TIMER_AUDIO_MODE_KEY = 'sprungplan_timer_audiomode_v1';
+let restInterval = null, timerWorker = null, finishTimeout = null;
+let restEndTime = 0, restTimeLeft = 0, restTotalTime = 0, timerPaused = false, pausedAtMs = 0;
+let phaseSchedule = [], currentPhaseIndex = 0;
 let restForName = '', restLabel = 'Satzpause';
-let sharedAudioCtx = null;
+let sharedAudioCtx = null, bgAudioEl = null, bgAudioBlobUrl = null, bgAudioPlaying = false;
 
-/* Setzt den Audio-Kanal auf 'ambient', damit Musik / Spotify / YouTube NIEMALS pausiert wird */
-function ensureAudioUnlocked(){
+function getTimerAudioMode(){
+  try { return localStorage.getItem(TIMER_AUDIO_MODE_KEY) || 'playback'; } catch(e){ return 'playback'; }
+}
+
+function toggleTimerAudioMode(){
+  const cur = getTimerAudioMode();
+  const next = cur === 'playback' ? 'ambient' : 'playback';
+  try { localStorage.setItem(TIMER_AUDIO_MODE_KEY, next); } catch(e){}
+  applyAudioSessionType(next);
+  renderAudioModeBtn();
+  if(!timerPaused && phaseSchedule.length > 0){
+    armBgAudioFromNow();
+  }
+  showToast(next === 'playback'
+    ? '🔊 Hintergrund-Ton AN: Klingelt auch in anderen Apps & im Sperrbildschirm'
+    : '🎵 Musik-Mix AN: Mischt leise im offenen Browser');
+}
+
+function renderAudioModeBtn(){
+  const btn = document.getElementById('audioModeBtn');
+  if(!btn) return;
+  const mode = getTimerAudioMode();
+  if(mode === 'playback'){
+    btn.textContent = '🔊 Ton auch im Hintergrund / anderen Apps: AN';
+    btn.style.borderColor = 'rgba(47,181,116,.45)';
+    btn.style.color = '#9ce7bf';
+  } else {
+    btn.textContent = '🎵 Musik-Mix (nur bei offenem Browser)';
+    btn.style.borderColor = 'var(--line)';
+    btn.style.color = 'var(--muted)';
+  }
+}
+
+function applyAudioSessionType(mode){
   try{
     if('audioSession' in navigator && navigator.audioSession){
-      try { navigator.audioSession.type = 'ambient'; } catch(e){}
+      navigator.audioSession.type = mode || getTimerAudioMode();
     }
+  }catch(e){}
+}
+
+/* Berechnet Phasen & Button-Beschriftung live aus dem jeweiligen Satz-Feld (s.r) und ex.rest */
+function getTimerPlanForSet(ex, setIdx){
+  const sets = (ex && ex.sets) || [];
+  const s = sets[setIdx] || sets[0] || { r: 50, stdR: 50 };
+  const rawR = parseFloat(s.r);
+  const restSec = (ex.rest && ex.rest.length && ex.rest[0] > 0) ? parseInt(ex.rest[0], 10) : 0;
+
+  if(ex.kind === 'phased'){
+    const wSec = (!isNaN(rawR) && rawR > 0) ? Math.round(rawR) : 20;
+    const rSec = restSec > 0 ? restSec : 60;
+    return {
+      btnLabel: `⚡ Sprint-Timer (${wSec}s / ${rSec}s)`,
+      phases: [
+        { n: `⚡ Sprint (${wSec}s)`, s: wSec, k: 'w' },
+        { n: `😮‍💨 Pause (${rSec}s)`, s: rSec, k: 'r' }
+      ]
+    };
+  }
+
+  const basePhases = (Array.isArray(ex.phases) && ex.phases.length) ? ex.phases : null;
+  const workPhases = basePhases ? basePhases.filter(p => p.k !== 'r') : [];
+
+  if(workPhases.length <= 1){
+    const baseWork = (workPhases[0] && workPhases[0].s) || 50;
+    const wSec = (!isNaN(rawR) && rawR > 0) ? Math.round(rawR) : baseWork;
+    const baseRestPhase = basePhases ? basePhases.find(p => p.k === 'r') : null;
+    const cleanWorkName = ((workPhases[0] && workPhases[0].n) || ex.name || 'Übung').replace(/\s*\(\d+\s*s\)\s*$/i, '');
+    if(baseRestPhase){
+      const rSec = restSec > 0 ? restSec : (baseRestPhase.s || 60);
+      return {
+        btnLabel: `▶ Timer starten (${wSec}s / ${rSec}s Pause)`,
+        phases: [
+          { n: `${cleanWorkName} (${wSec}s)`, s: wSec, k: 'w' },
+          { n: `Pause (${rSec}s)`, s: rSec, k: 'r' }
+        ]
+      };
+    }
+    return {
+      btnLabel: `▶ Timer starten (${wSec}s)`,
+      phases: [{ n: `${cleanWorkName} (${wSec}s)`, s: wSec, k: 'w' }]
+    };
+  }
+
+  // Mehrphasige Übungen (z. B. Aushängen 3×60s, Planke-Serie, Bosu 2×120s)
+  const sumBase = workPhases.reduce((acc, p) => acc + (p.s || 0), 0);
+  const allEqual = workPhases.every(p => p.s === workPhases[0].s);
+  const refStd = parseFloat(s.stdR) || (LIB[ex.lid] && LIB[ex.lid].sets[0] && parseFloat(LIB[ex.lid].sets[0].r)) || sumBase;
+  const isPerSide = allEqual && Math.abs(refStd - workPhases[0].s) < 1 && sumBase !== workPhases[0].s;
+
+  if(isPerSide){
+    const eachSec = (!isNaN(rawR) && rawR > 0) ? Math.round(rawR) : workPhases[0].s;
+    const phases = basePhases.map(p => {
+      if(p.k === 'r') return { n: p.n, s: p.s, k: 'r' };
+      const clean = (p.n || 'Phase').replace(/\s*\(\d+\s*s\)\s*$/i, '');
+      return { n: `${clean} (${eachSec}s)`, s: eachSec, k: 'w' };
+    });
+    return {
+      btnLabel: `▶ Timer starten (${workPhases.length}×${eachSec}s)`,
+      phases
+    };
+  }
+
+  const targetSum = (!isNaN(rawR) && rawR > 0) ? Math.round(rawR) : sumBase;
+  const ratio = sumBase > 0 ? (targetSum / sumBase) : 1;
+  const phases = basePhases.map(p => {
+    if(p.k === 'r') return { n: p.n, s: p.s, k: 'r' };
+    const ns = Math.max(1, Math.round((p.s || 1) * ratio));
+    const clean = (p.n || 'Phase').replace(/\s*\(\d+\s*s\)\s*$/i, '');
+    return { n: `${clean} (${ns}s)`, s: ns, k: 'w' };
+  });
+  return {
+    btnLabel: `▶ Timer starten (${targetSum}s · ${workPhases.length} Phasen)`,
+    phases
+  };
+}
+
+function ensureAudioUnlocked(preferMode){
+  try{
+    applyAudioSessionType(preferMode || 'ambient');
     const AC = window.AudioContext || window.webkitAudioContext;
     if(!AC) return null;
     if(!sharedAudioCtx || sharedAudioCtx.state === 'closed'){
@@ -2937,36 +3089,46 @@ function ensureAudioUnlocked(){
     return sharedAudioCtx;
   }catch(e){ return null; }
 }
-document.addEventListener('pointerdown', ensureAudioUnlocked, { passive: true });
-document.addEventListener('touchstart', ensureAudioUnlocked, { passive: true });
+document.addEventListener('pointerdown', () => {
+  if(phaseSchedule.length > 0 && !timerPaused && !bgAudioPlaying){
+    armBgAudioFromNow();
+  }
+}, { passive: true });
 
-function playBeep(isFinal=false){
+/* Deutliche Tonmuster:
+   - Phasenwechsel (z. B. Sprint → Pause): 3 kräftige Signaltöne über ~0.92s (wird auch über Bluetooth nie verschluckt)
+   - Timer-Ende: Doppelte aufsteigende Dreiklang-Fanfare über ~1.25s */
+const CHIME_PHASE = [
+  { f: 987.77,  t: 0.00, d: 0.22, g: 0.68 },
+  { f: 783.99,  t: 0.27, d: 0.22, g: 0.68 },
+  { f: 1174.66, t: 0.54, d: 0.36, g: 0.76 }
+];
+const CHIME_FINAL = [
+  { f: 783.99,  t: 0.00, d: 0.16, g: 0.70 },
+  { f: 1046.50, t: 0.16, d: 0.16, g: 0.74 },
+  { f: 1318.51, t: 0.32, d: 0.25, g: 0.78 },
+  { f: 1046.50, t: 0.66, d: 0.15, g: 0.72 },
+  { f: 1567.98, t: 0.81, d: 0.44, g: 0.82 }
+];
+
+async function playBeep(isFinal=false){
   try{
-    const ctx = ensureAudioUnlocked();
+    const ctx = ensureAudioUnlocked(phaseSchedule.length > 0 ? getTimerAudioMode() : 'ambient');
     if(!ctx) return;
-    const now = ctx.currentTime + 0.02;
-    // Klar erkennbarer Doppel-Signalton im oberen Frequenzbereich (setzt sich über Hintergrundmusik durch, ohne sie zu stoppen)
-    const pattern = isFinal
-      ? [
-          { f: 784,    t: 0.00, d: 0.16, g: 0.30 },
-          { f: 1046.5, t: 0.15, d: 0.16, g: 0.32 },
-          { f: 1318.5, t: 0.30, d: 0.24, g: 0.35 },
-          { f: 784,    t: 0.62, d: 0.14, g: 0.28 },
-          { f: 1318.5, t: 0.76, d: 0.32, g: 0.36 }
-        ]
-      : [
-          { f: 587.33, t: 0.00, d: 0.16, g: 0.28 },
-          { f: 880,    t: 0.16, d: 0.24, g: 0.32 }
-        ];
+    if(ctx.state === 'suspended'){
+      try { await ctx.resume(); } catch(e){}
+    }
+    const now = ctx.currentTime + 0.03;
+    const pattern = isFinal ? CHIME_FINAL : CHIME_PHASE;
     pattern.forEach(note => {
       ['triangle','sine'].forEach((type, layerIdx) => {
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
         osc.type = type;
         osc.frequency.setValueAtTime(note.f * (layerIdx === 1 ? 2 : 1), now + note.t);
-        const peak = layerIdx === 0 ? note.g : note.g * 0.28;
+        const peak = (layerIdx === 0 ? note.g : note.g * 0.3) * 0.55;
         gain.gain.setValueAtTime(0.0001, now + note.t);
-        gain.gain.linearRampToValueAtTime(peak, now + note.t + 0.018);
+        gain.gain.linearRampToValueAtTime(peak, now + note.t + 0.015);
         gain.gain.exponentialRampToValueAtTime(0.0008, now + note.t + note.d);
         osc.connect(gain);
         gain.connect(ctx.destination);
@@ -2977,17 +3139,168 @@ function playBeep(isFinal=false){
   }catch(e){}
 }
 
+/* Erzeugt eine durchgehende WAV-Audiospur mit allen Phasen- & End-Signaltönen:
+   Dadurch spielt iOS Safari / Android Chrome den Timer-Ton AUCH IM HINTERGRUND (in anderen Apps & im Sperrbildschirm) zuverlässig ab! */
+function buildTimerWavBlobUrl(eventsFromNowSec){
+  if(!eventsFromNowSec || !eventsFromNowSec.length || typeof Blob === 'undefined') return null;
+  const lastEvt = eventsFromNowSec[eventsFromNowSec.length - 1];
+  const totalSec = lastEvt.atSec + 1.45;
+  if(totalSec <= 0 || totalSec > 1200) return null; // Bis 20 Min am Stück
+
+  const sr = 11025;
+  const numSamples = Math.ceil(totalSec * sr);
+  const buf = new ArrayBuffer(44 + numSamples * 2);
+  const view = new DataView(buf);
+  const writeStr = (off, s) => { for(let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); };
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + numSamples * 2, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sr, true);
+  view.setUint32(28, sr * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, 'data');
+  view.setUint32(40, numSamples * 2, true);
+
+  const pcm = new Int16Array(buf, 44, numSamples);
+  // Unhörbarer Sub-Keepalive-Impuls jede Sekunde hält Bluetooth-Kopfhörer & Smartphone-Audio im Hintergrund wach
+  const maxWholeSec = Math.floor(totalSec);
+  for(let sec = 0; sec <= maxWholeSec; sec++){
+    const base = sec * sr;
+    for(let k = 0; k < 180 && base + k < numSamples; k++){
+      pcm[base + k] = Math.round(Math.sin((2 * Math.PI * 25 * k) / sr) * 6);
+    }
+  }
+
+  const addTone = (startSec, durSec, freq, amp) => {
+    const i0 = Math.max(0, Math.floor(startSec * sr));
+    const len = Math.max(1, Math.floor(durSec * sr));
+    const i1 = Math.min(numSamples, i0 + len);
+    const w1 = (2 * Math.PI * freq) / sr;
+    const w2 = w1 * 2;
+    const attack = Math.max(1, Math.min(Math.floor(0.012 * sr), Math.floor(len * 0.15)));
+    const sustainEnd = Math.floor(len * 0.72);
+    for(let i = i0; i < i1; i++){
+      const k = i - i0;
+      let env = 1.0;
+      if(k < attack) env = k / attack;
+      else if(k > sustainEnd) env = Math.max(0, 1 - (k - sustainEnd) / Math.max(1, len - sustainEnd));
+      const val = (Math.sin(w1 * k) * 0.78 + Math.sin(w2 * k) * 0.22) * amp * env * 1.12;
+      const mixed = pcm[i] + Math.round(val * 32767);
+      pcm[i] = mixed > 32767 ? 32767 : (mixed < -32768 ? -32768 : mixed);
+    }
+  };
+
+  eventsFromNowSec.forEach(ev => {
+    const pat = ev.isFinal ? CHIME_FINAL : CHIME_PHASE;
+    pat.forEach(note => {
+      addTone(Math.max(0, ev.atSec + note.t), note.d, note.f, note.g);
+    });
+  });
+
+  const blob = new Blob([buf], { type: 'audio/wav' });
+  return URL.createObjectURL(blob);
+}
+
+function stopBgAudio(){
+  bgAudioPlaying = false;
+  if(bgAudioEl){
+    try { bgAudioEl.pause(); bgAudioEl.removeAttribute('src'); bgAudioEl.load(); } catch(e){}
+  }
+  if(bgAudioBlobUrl){
+    try { URL.revokeObjectURL(bgAudioBlobUrl); } catch(e){}
+    bgAudioBlobUrl = null;
+  }
+}
+
+function armBgAudioFromNow(){
+  stopBgAudio();
+  if(timerPaused || !phaseSchedule.length) return;
+  const now = Date.now();
+  const events = [];
+  phaseSchedule.forEach((p, idx) => {
+    const remSec = (p.endAt - now) / 1000;
+    if(remSec > 0.05){
+      events.push({ atSec: remSec, isFinal: idx === phaseSchedule.length - 1 });
+    }
+  });
+  if(!events.length) return;
+
+  applyAudioSessionType(getTimerAudioMode());
+  const url = buildTimerWavBlobUrl(events);
+  if(!url) return;
+  bgAudioBlobUrl = url;
+
+  if(!bgAudioEl && typeof Audio !== 'undefined'){
+    bgAudioEl = new Audio();
+    bgAudioEl.setAttribute('playsinline', '');
+    bgAudioEl.preload = 'auto';
+  }
+  if(!bgAudioEl) return;
+
+  bgAudioEl.src = url;
+  bgAudioEl.volume = 1.0;
+  const p = bgAudioEl.play();
+  if(p && typeof p.then === 'function'){
+    p.then(() => {
+      bgAudioPlaying = true;
+      updateMediaSessionMeta();
+    }).catch(() => {
+      bgAudioPlaying = false;
+    });
+  } else {
+    bgAudioPlaying = true;
+  }
+}
+
+function updateMediaSessionMeta(){
+  try{
+    if('mediaSession' in navigator && typeof MediaMetadata !== 'undefined'){
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: restLabel || 'Timer läuft',
+        artist: restForName || 'Sprung & Height Plan',
+        album: 'Trainingsplan Timer'
+      });
+    }
+  }catch(e){}
+}
+
+function startTimerWorker(){
+  stopTimerWorker();
+  try{
+    if(typeof Worker !== 'undefined' && typeof Blob !== 'undefined'){
+      const wBlob = new Blob([`const id=setInterval(()=>postMessage(1),400);onmessage=e=>{if(e.data==='stop')clearInterval(id);};`], { type: 'application/javascript' });
+      const wUrl = URL.createObjectURL(wBlob);
+      timerWorker = new Worker(wUrl);
+      timerWorker._url = wUrl;
+      timerWorker.onmessage = () => tickTimer();
+    }
+  }catch(e){}
+}
+
+function stopTimerWorker(){
+  if(timerWorker){
+    try { timerWorker.postMessage('stop'); timerWorker.terminate(); if(timerWorker._url) URL.revokeObjectURL(timerWorker._url); } catch(e){}
+    timerWorker = null;
+  }
+}
+
 function saveTimerState(){
   try{
     localStorage.setItem(TIMER_STORAGE_KEY, JSON.stringify({
       active: true,
       forName: restForName,
       label: restLabel,
-      endTime: restEndTime,
+      paused: timerPaused,
+      pausedAtMs: pausedAtMs || 0,
       timeLeft: restTimeLeft,
       totalTime: restTotalTime,
-      paused: timerPaused,
-      phasedQueue,
+      endTime: restEndTime,
+      phaseSchedule,
       phaseIdx: currentPhaseIndex
     }));
   }catch(e){}
@@ -3003,15 +3316,28 @@ function restoreTimerState(){
   if(!saved || !saved.active) return;
 
   restForName = saved.forName || '';
-  phasedQueue = Array.isArray(saved.phasedQueue) ? saved.phasedQueue : [];
-  currentPhaseIndex = saved.phaseIdx || 0;
   document.getElementById('restFor').textContent = restForName ? '· ' + restForName : '';
+  renderAudioModeBtn();
+
+  // Abwärtskompatibilität falls noch ein altes Timer-Objekt gespeichert war
+  if(Array.isArray(saved.phaseSchedule) && saved.phaseSchedule.length){
+    phaseSchedule = saved.phaseSchedule;
+  } else if(saved.endTime){
+    const dur = Math.max(1, saved.totalTime || 60);
+    phaseSchedule = [{ n: saved.label || 'Satzpause', s: dur, startAt: saved.endTime - dur * 1000, endAt: saved.endTime }];
+  } else {
+    clearTimerState();
+    return;
+  }
+  currentPhaseIndex = saved.phaseIdx || 0;
 
   if(saved.paused){
     timerPaused = true;
-    restLabel = saved.label || 'Satzpause';
-    restTimeLeft = Math.max(1, parseInt(saved.timeLeft, 10) || 1);
-    restTotalTime = Math.max(restTimeLeft, parseInt(saved.totalTime, 10) || restTimeLeft);
+    pausedAtMs = saved.pausedAtMs || Date.now();
+    const p = phaseSchedule[Math.min(currentPhaseIndex, phaseSchedule.length - 1)];
+    restLabel = p ? p.n : (saved.label || 'Satzpause');
+    restTotalTime = p ? p.s : Math.max(1, saved.totalTime || 1);
+    restTimeLeft = Math.max(1, parseInt(saved.timeLeft, 10) || Math.ceil(((p ? p.endAt : pausedAtMs) - pausedAtMs) / 1000) || 1);
     document.getElementById('restChooser').classList.add('hidden');
     document.getElementById('restRun').classList.remove('hidden');
     document.getElementById('rest').classList.remove('hidden');
@@ -3022,37 +3348,22 @@ function restoreTimerState(){
   }
 
   const now = Date.now();
-  let end = saved.endTime || 0;
-  let idx = currentPhaseIndex;
-  let lbl = saved.label || 'Satzpause';
-  let tot = Math.max(1, saved.totalTime || 1);
-
-  while(now >= end && phasedQueue.length > 0 && idx < phasedQueue.length - 1){
-    idx++;
-    const p = phasedQueue[idx];
-    end += (p.s || 1) * 1000;
-    tot = Math.max(1, p.s || 1);
-    lbl = p.n || 'Phase';
-  }
-
-  if(now < end){
-    currentPhaseIndex = idx;
-    restEndTime = end;
-    restTotalTime = tot;
-    restLabel = lbl;
+  const lastEnd = phaseSchedule[phaseSchedule.length - 1].endAt;
+  if(now < lastEnd){
     timerPaused = false;
-    restTimeLeft = Math.max(1, Math.ceil((restEndTime - now) / 1000));
     document.getElementById('restChooser').classList.add('hidden');
     document.getElementById('restRun').classList.remove('hidden');
     document.getElementById('rest').classList.remove('hidden');
-    document.getElementById('restSub').textContent = restLabel;
-    saveTimerState();
-    updateTimerUI();
+    if(!bgAudioPlaying) armBgAudioFromNow();
+    tickTimer();
     runTimerLoop();
   } else {
     clearTimerState();
+    stopBgAudio();
+    stopTimerWorker();
+    phaseSchedule = [];
     document.getElementById('rest').classList.add('hidden');
-    if(now - end < 120000){
+    if(now - lastEnd < 120000){
       playBeep(true);
       showToast(`⏰ Timer abgelaufen${restForName ? ' (' + restForName + ')' : ''}!`);
     }
@@ -3061,9 +3372,8 @@ function restoreTimerState(){
 
 document.addEventListener('visibilitychange', () => {
   if(!document.hidden){
-    ensureAudioUnlocked();
-    if(restInterval || localStorage.getItem(TIMER_STORAGE_KEY)){
-      restoreTimerState();
+    if(phaseSchedule.length > 0 || localStorage.getItem(TIMER_STORAGE_KEY)){
+      tickTimer();
     }
     if(loadTgQueue().length > 0){
       processTelegramQueue(true);
@@ -3073,20 +3383,18 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
-function startExerciseTimer(exIdx){
+function startExerciseTimer(exIdx, setIdx=0){
   const ex = getCurrentList()[exIdx];
   if(!ex) return;
-  ensureAudioUnlocked();
-  if(ex.phases && ex.phases.length){
-    startPhasedTimer(ex.name, ex.phases);
-  } else {
-    const sec = (ex.sets[0] && parseInt(ex.sets[0].r, 10)) || 50;
-    openRestChooser(ex.name, [sec]);
-  }
+  const plan = getTimerPlanForSet(ex, setIdx);
+  startPhaseSchedule(plan.phases, ex.name);
 }
 
 function openRestChooser(name, restOpts){
-  phasedQueue = [];
+  if(finishTimeout){ clearTimeout(finishTimeout); finishTimeout = null; }
+  stopBgAudio();
+  stopTimerWorker();
+  phaseSchedule = [];
   restForName = name || '';
   document.getElementById('customWrap').classList.add('hidden');
   document.getElementById('restFor').textContent = name ? '· ' + name : '';
@@ -3112,61 +3420,126 @@ function startCustomTimer(){
 }
 
 function startPhasedTimer(name, phases){
-  phasedQueue = phases.slice();
-  currentPhaseIndex = 0;
-  restForName = name || '';
-  document.getElementById('restFor').textContent = name ? '· ' + name : '';
-  document.getElementById('rest').classList.remove('hidden');
-  startCountDown(phasedQueue[0].s, phasedQueue[0].n);
+  startPhaseSchedule(phases, name);
 }
 
 function startCountDown(seconds, label="Satzpause"){
-  ensureAudioUnlocked();
+  startPhaseSchedule([{ n: label, s: seconds, k: 'r' }], restForName);
+}
+
+function startPhaseSchedule(phases, forName){
+  if(finishTimeout){ clearTimeout(finishTimeout); finishTimeout = null; }
+  ensureAudioUnlocked(getTimerAudioMode());
+  try{
+    if('Notification' in window && Notification.permission === 'default'){
+      Notification.requestPermission().catch(()=>{});
+    }
+  }catch(e){}
+
+  restForName = forName || '';
+  document.getElementById('restFor').textContent = restForName ? '· ' + restForName : '';
   document.getElementById('restChooser').classList.add('hidden');
   document.getElementById('restRun').classList.remove('hidden');
-  restLabel = label;
-  document.getElementById('restSub').textContent = label;
-  restTimeLeft = seconds;
-  restTotalTime = Math.max(1, seconds);
+  document.getElementById('rest').classList.remove('hidden');
+  renderAudioModeBtn();
+
+  let cursor = Date.now();
+  phaseSchedule = (phases || []).map(p => {
+    const dur = Math.max(1, parseInt(p.s, 10) || 1);
+    const entry = { n: p.n || 'Timer', s: dur, startAt: cursor, endAt: cursor + dur * 1000 };
+    cursor = entry.endAt;
+    return entry;
+  });
+  currentPhaseIndex = 0;
   timerPaused = false;
-  restEndTime = Date.now() + restTimeLeft * 1000;
+  pausedAtMs = 0;
+
+  const first = phaseSchedule[0];
+  restLabel = first.n;
+  restTotalTime = first.s;
+  restTimeLeft = first.s;
+  restEndTime = first.endAt;
+  document.getElementById('restSub').textContent = restLabel;
+
+  armBgAudioFromNow();
   saveTimerState();
   updateTimerUI();
   runTimerLoop();
 }
 
+function tickTimer(){
+  if(timerPaused || !phaseSchedule.length) return;
+  const now = Date.now();
+  let activeIdx = -1;
+  for(let k = 0; k < phaseSchedule.length; k++){
+    if(now < phaseSchedule[k].endAt){ activeIdx = k; break; }
+  }
+
+  if(activeIdx >= 0){
+    if(activeIdx !== currentPhaseIndex){
+      currentPhaseIndex = activeIdx;
+      if(navigator.vibrate) navigator.vibrate([220, 100, 220]);
+      if(!bgAudioPlaying) playBeep(false); // Fallback falls Browser WAV-Autoplay nach Reload blockiert hatte
+      updateMediaSessionMeta();
+      saveTimerState();
+    }
+    const p = phaseSchedule[activeIdx];
+    restLabel = p.n;
+    restTotalTime = Math.max(1, p.s);
+    restEndTime = p.endAt;
+    restTimeLeft = Math.max(1, Math.ceil((p.endAt - now) / 1000));
+    document.getElementById('restSub').textContent = restLabel;
+    updateTimerUI();
+  } else {
+    // Alle Phasen abgelaufen!
+    if(restInterval){ clearInterval(restInterval); restInterval = null; }
+    stopTimerWorker();
+    const finishedName = restForName || restLabel;
+    phaseSchedule = [];
+    restTimeLeft = 0;
+    updateTimerUI();
+    clearTimerState();
+    if(navigator.vibrate) navigator.vibrate([250, 120, 250, 120, 300]);
+    if(!bgAudioPlaying) playBeep(true);
+    try{
+      if(document.hidden && 'Notification' in window && Notification.permission === 'granted'){
+        new Notification('⏰ Zeit abgelaufen!', { body: finishedName, silent: false });
+      }
+    }catch(e){}
+    // 1.45s warten, damit die 1.25s Abschluss-Fanfare im Hintergrund komplett ausklingt!
+    finishTimeout = setTimeout(() => {
+      finishTimeout = null;
+      closeRest();
+    }, 1450);
+  }
+}
+
 function runTimerLoop(){
   if(restInterval) clearInterval(restInterval);
   document.getElementById('pauseBtn').textContent = 'Pause';
-  restInterval = setInterval(() => {
-    if(timerPaused) return;
-    const rem = Math.max(0, Math.ceil((restEndTime - Date.now()) / 1000));
-    restTimeLeft = rem;
-    updateTimerUI();
-    if(restTimeLeft <= 0){
-      clearInterval(restInterval);
-      restInterval = null;
-      if(navigator.vibrate) navigator.vibrate([200, 100, 200]);
-      if(phasedQueue.length > 0 && currentPhaseIndex < phasedQueue.length - 1){
-        playBeep(false);
-        currentPhaseIndex++;
-        const p = phasedQueue[currentPhaseIndex];
-        startCountDown(p.s, p.n);
-      } else {
-        clearTimerState();
-        playBeep(true);
-        phasedQueue = [];
-        setTimeout(closeRest, 1300);
-      }
-    }
-  }, 250);
+  startTimerWorker();
+  restInterval = setInterval(tickTimer, 250);
 }
 
 function adjustTime(seconds){
-  ensureAudioUnlocked();
-  restTimeLeft = Math.max(1, restTimeLeft + seconds);
-  if(restTimeLeft > restTotalTime) restTotalTime = restTimeLeft;
-  if(!timerPaused) restEndTime = Date.now() + restTimeLeft * 1000;
+  if(!phaseSchedule.length) return;
+  const idx = Math.min(currentPhaseIndex, phaseSchedule.length - 1);
+  const now = timerPaused ? pausedAtMs : Date.now();
+  const curRemMs = Math.max(1000, (phaseSchedule[idx].endAt - now) + seconds * 1000);
+  const deltaMs = (now + curRemMs) - phaseSchedule[idx].endAt;
+
+  for(let k = idx; k < phaseSchedule.length; k++){
+    if(k > idx) phaseSchedule[k].startAt += deltaMs;
+    phaseSchedule[k].endAt += deltaMs;
+  }
+  const newDurSec = Math.ceil(curRemMs / 1000);
+  if(newDurSec > phaseSchedule[idx].s) phaseSchedule[idx].s = newDurSec;
+
+  restTimeLeft = newDurSec;
+  restTotalTime = Math.max(1, phaseSchedule[idx].s);
+  restEndTime = phaseSchedule[idx].endAt;
+
+  if(!timerPaused) armBgAudioFromNow();
   saveTimerState();
   updateTimerUI();
 }
@@ -3175,31 +3548,48 @@ function updateTimerUI(){
   const m = Math.floor(restTimeLeft / 60);
   const s = restTimeLeft % 60;
   document.getElementById('restTime').textContent = (m<10?'0':'') + m + ':' + (s<10?'0':'') + s;
-  const pct = Math.max(0, Math.min(100, (restTimeLeft / restTotalTime) * 100));
+  const pct = Math.max(0, Math.min(100, (restTimeLeft / Math.max(1, restTotalTime)) * 100));
   document.getElementById('restFill').style.width = pct + '%';
 }
 
 function toggleTimerPause(){
-  ensureAudioUnlocked();
+  if(!phaseSchedule.length) return;
   const btn = document.getElementById('pauseBtn');
   if(!timerPaused){
     timerPaused = true;
-    restTimeLeft = Math.max(1, Math.ceil((restEndTime - Date.now()) / 1000));
+    pausedAtMs = Date.now();
+    const p = phaseSchedule[Math.min(currentPhaseIndex, phaseSchedule.length - 1)];
+    restTimeLeft = Math.max(1, Math.ceil((p.endAt - pausedAtMs) / 1000));
     if(restInterval){ clearInterval(restInterval); restInterval = null; }
+    stopTimerWorker();
+    stopBgAudio();
     btn.textContent = 'Weiter';
     saveTimerState();
+    updateTimerUI();
   } else {
+    const pauseDelta = Date.now() - (pausedAtMs || Date.now());
+    for(let k = currentPhaseIndex; k < phaseSchedule.length; k++){
+      if(k > currentPhaseIndex) phaseSchedule[k].startAt += pauseDelta;
+      phaseSchedule[k].endAt += pauseDelta;
+    }
     timerPaused = false;
-    restEndTime = Date.now() + restTimeLeft * 1000;
+    pausedAtMs = 0;
+    armBgAudioFromNow();
     saveTimerState();
+    tickTimer();
     runTimerLoop();
   }
 }
 
 function closeRest(){
+  if(finishTimeout){ clearTimeout(finishTimeout); finishTimeout = null; }
   if(restInterval){ clearInterval(restInterval); restInterval = null; }
+  stopTimerWorker();
+  stopBgAudio();
+  applyAudioSessionType('ambient');
   timerPaused = false;
-  phasedQueue = [];
+  pausedAtMs = 0;
+  phaseSchedule = [];
   clearTimerState();
   document.getElementById('rest').classList.add('hidden');
 }
