@@ -424,17 +424,16 @@
       <div id="restTime" class="rest-time">01:30</div>
       <div id="restSub" style="text-align:center;font-size:12.5px;color:var(--muted)">Satzpause</div>
       <div class="rest-bar"><div id="restFill"></div></div>
-      <div style="text-align:center;margin:-4px 0 9px;">
-        <button id="audioModeBtn" onclick="toggleTimerAudioMode()" style="background:var(--field);border:1px solid rgba(47,181,116,.45);color:#9ce7bf;border-radius:999px;padding:3px 10px;font-size:10.5px;font-weight:600;cursor:pointer;">🔊 Ton auch im Hintergrund / anderen Apps: AN</button>
-      </div>
       <div class="run-actions">
         <button class="run-btn" onclick="adjustTime(-5)">−5s</button>
         <button class="run-btn" id="pauseBtn" onclick="toggleTimerPause()">Pause</button>
         <button class="run-btn" onclick="adjustTime(5)">+5s</button>
+        <button class="run-btn" id="pipBtn" title="Schwebende Live-Uhr (über anderen Apps)" onclick="toggleTimerPiP()">⧉</button>
         <button class="run-btn" title="Tonsignal testen" onclick="playBeep(true)">🔔</button>
         <button class="run-btn stop" onclick="closeRest()">Stop</button>
       </div>
     </div>
+    <video id="pipTimerVideo" playsinline muted style="position:fixed;width:1px;height:1px;opacity:0.001;pointer-events:none;bottom:0;left:0;"></video>
   </div>
 </div>
 
@@ -2951,50 +2950,23 @@ function jumpAndEdit(dayKey, areaIdx, exIdx){
 
 /* ---- Dynamische Timer-Berechnung aus den Satz-Feldern + Hintergrund-Audio-Engine ---- */
 const TIMER_STORAGE_KEY = 'sprungplan_timer_v1';
-const TIMER_AUDIO_MODE_KEY = 'sprungplan_timer_audiomode_v1';
 let restInterval = null, timerWorker = null, finishTimeout = null;
 let restEndTime = 0, restTimeLeft = 0, restTotalTime = 0, timerPaused = false, pausedAtMs = 0;
 let phaseSchedule = [], currentPhaseIndex = 0;
 let restForName = '', restLabel = 'Satzpause';
 let sharedAudioCtx = null, bgAudioEl = null, bgAudioBlobUrl = null, bgAudioPlaying = false;
+let pipCanvas = null, pipCtx = null, pipStream = null, diArtworkUrl = null;
 
 function getTimerAudioMode(){
-  try { return localStorage.getItem(TIMER_AUDIO_MODE_KEY) || 'playback'; } catch(e){ return 'playback'; }
+  return 'playback';
 }
 
-function toggleTimerAudioMode(){
-  const cur = getTimerAudioMode();
-  const next = cur === 'playback' ? 'ambient' : 'playback';
-  try { localStorage.setItem(TIMER_AUDIO_MODE_KEY, next); } catch(e){}
-  applyAudioSessionType(next);
-  renderAudioModeBtn();
-  if(!timerPaused && phaseSchedule.length > 0){
-    armBgAudioFromNow();
-  }
-  showToast(next === 'playback'
-    ? '🔊 Hintergrund-Ton AN: Klingelt auch in anderen Apps & im Sperrbildschirm'
-    : '🎵 Musik-Mix AN: Mischt leise im offenen Browser');
-}
-
-function renderAudioModeBtn(){
-  const btn = document.getElementById('audioModeBtn');
-  if(!btn) return;
-  const mode = getTimerAudioMode();
-  if(mode === 'playback'){
-    btn.textContent = '🔊 Ton auch im Hintergrund / anderen Apps: AN';
-    btn.style.borderColor = 'rgba(47,181,116,.45)';
-    btn.style.color = '#9ce7bf';
-  } else {
-    btn.textContent = '🎵 Musik-Mix (nur bei offenem Browser)';
-    btn.style.borderColor = 'var(--line)';
-    btn.style.color = 'var(--muted)';
-  }
-}
+function renderAudioModeBtn(){}
 
 function applyAudioSessionType(mode){
   try{
     if('audioSession' in navigator && navigator.audioSession){
-      navigator.audioSession.type = mode || getTimerAudioMode();
+      navigator.audioSession.type = mode || 'playback';
     }
   }catch(e){}
 }
@@ -3257,14 +3229,172 @@ function armBgAudioFromNow(){
   }
 }
 
+function getDynamicIslandArtwork(){
+  if(diArtworkUrl) return diArtworkUrl;
+  try{
+    if(typeof document === 'undefined' || !document.createElement) return 'icon-192.png';
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 256;
+    const g = c.getContext('2d');
+    if(!g) return 'icon-192.png';
+    g.fillStyle = '#111318';
+    g.fillRect(0, 0, 256, 256);
+    g.strokeStyle = '#ff5a3c';
+    g.lineWidth = 26;
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    g.beginPath();
+    g.arc(128, 134, 78, -Math.PI * 0.5, Math.PI * 1.18);
+    g.stroke();
+    g.fillStyle = '#edeff3';
+    g.fillRect(104, 24, 48, 16);
+    g.fillStyle = '#ff5a3c';
+    g.beginPath();
+    g.arc(128, 134, 14, 0, Math.PI * 2);
+    g.fill();
+    g.beginPath();
+    g.moveTo(128, 134);
+    g.lineTo(168, 98);
+    g.stroke();
+    diArtworkUrl = c.toDataURL('image/png');
+    return diArtworkUrl;
+  }catch(e){ return 'icon-192.png'; }
+}
+
+function updateMediaSessionPosition(){
+  try{
+    if('mediaSession' in navigator && navigator.mediaSession && typeof navigator.mediaSession.setPositionState === 'function' && restTotalTime > 0){
+      const dur = Math.max(1, restTotalTime);
+      let elapsed = dur - restTimeLeft;
+      if(!timerPaused && restEndTime > 0){
+        elapsed = dur - Math.max(0, (restEndTime - Date.now()) / 1000);
+      }
+      elapsed = Math.max(0, Math.min(dur, elapsed));
+      navigator.mediaSession.setPositionState({
+        duration: dur,
+        playbackRate: timerPaused ? 0 : 1,
+        position: elapsed
+      });
+    }
+  }catch(e){}
+}
+
 function updateMediaSessionMeta(){
   try{
     if('mediaSession' in navigator && typeof MediaMetadata !== 'undefined'){
+      const art = getDynamicIslandArtwork();
       navigator.mediaSession.metadata = new MediaMetadata({
         title: restLabel || 'Timer läuft',
         artist: restForName || 'Sprung & Height Plan',
-        album: 'Trainingsplan Timer'
+        album: 'Trainingsplan',
+        artwork: [{ src: art, sizes: '256x256', type: 'image/png' }]
       });
+      navigator.mediaSession.playbackState = timerPaused ? 'paused' : 'playing';
+      try{
+        navigator.mediaSession.setActionHandler('pause', () => { if(!timerPaused) toggleTimerPause(); });
+        navigator.mediaSession.setActionHandler('play', () => { if(timerPaused) toggleTimerPause(); });
+      }catch(e){}
+      updateMediaSessionPosition();
+    }
+  }catch(e){}
+}
+
+/* ---- Schwebender Live-Mini-Timer (Picture-in-Picture für iPhone / andere Apps) ---- */
+function isPipActive(){
+  const v = document.getElementById('pipTimerVideo');
+  if(!v) return false;
+  if(typeof document !== 'undefined' && document.pictureInPictureElement === v) return true;
+  if(v.webkitPresentationMode === 'picture-in-picture') return true;
+  return false;
+}
+
+function renderPipFrame(){
+  if(!pipCanvas && typeof document !== 'undefined' && document.createElement){
+    pipCanvas = document.createElement('canvas');
+    pipCanvas.width = 440;
+    pipCanvas.height = 190;
+    pipCtx = pipCanvas.getContext ? pipCanvas.getContext('2d') : null;
+  }
+  if(!pipCtx) return;
+  const g = pipCtx, w = pipCanvas.width, h = pipCanvas.height;
+  g.fillStyle = '#111318';
+  g.fillRect(0, 0, w, h);
+
+  const m = Math.floor(restTimeLeft / 60);
+  const s = restTimeLeft % 60;
+  const timeStr = (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
+  const isSprint = /sprint/i.test(restLabel || '');
+
+  // Titel oben
+  g.fillStyle = isSprint ? '#ff5a3c' : '#8b94a3';
+  g.font = '600 22px system-ui, -apple-system, sans-serif';
+  g.textAlign = 'center';
+  const topTxt = (timerPaused ? '⏸ PAUSE · ' : '') + (restLabel || 'Timer');
+  g.fillText(topTxt.slice(0, 32), w / 2, 34);
+
+  // Große Live-Sekundenuhr in der Mitte
+  g.fillStyle = '#edeff3';
+  g.font = '700 92px ui-rounded, system-ui, -apple-system, sans-serif';
+  g.fillText(timeStr, w / 2, 128);
+
+  // Fortschrittsbalken unten
+  const barX = 30, barY = 154, barW = w - 60, barH = 14;
+  g.fillStyle = '#20242d';
+  g.beginPath();
+  if(g.roundRect) g.roundRect(barX, barY, barW, barH, 7); else g.rect(barX, barY, barW, barH);
+  g.fill();
+
+  const pct = Math.max(0, Math.min(1, restTimeLeft / Math.max(1, restTotalTime)));
+  g.fillStyle = isSprint ? '#ff5a3c' : '#52a6ff';
+  g.beginPath();
+  if(g.roundRect) g.roundRect(barX, barY, Math.max(8, barW * pct), barH, 7); else g.rect(barX, barY, Math.max(8, barW * pct), barH);
+  g.fill();
+
+  if(pipStream && pipStream.getVideoTracks){
+    const tr = pipStream.getVideoTracks()[0];
+    if(tr && typeof tr.requestFrame === 'function'){
+      try { tr.requestFrame(); } catch(e){}
+    }
+  }
+}
+
+async function toggleTimerPiP(){
+  const v = document.getElementById('pipTimerVideo');
+  if(!v) return;
+  try{
+    if(isPipActive()){
+      await exitTimerPiP();
+      return;
+    }
+    renderPipFrame();
+    if(!pipStream && pipCanvas && typeof pipCanvas.captureStream === 'function'){
+      pipStream = pipCanvas.captureStream(10);
+      v.srcObject = pipStream;
+    }
+    if(!v.srcObject){
+      showToast('Schwebendes Fenster wird von diesem Browser nicht unterstützt.', true);
+      return;
+    }
+    await v.play();
+    if(typeof v.requestPictureInPicture === 'function'){
+      await v.requestPictureInPicture();
+    } else if(v.webkitSupportsPresentationMode && v.webkitSupportsPresentationMode('picture-in-picture')){
+      v.webkitSetPresentationMode('picture-in-picture');
+    } else {
+      showToast('Bild-im-Bild auf diesem Gerät nicht verfügbar.', true);
+    }
+  }catch(e){
+    showToast('Schwebende Uhr konnte nicht geöffnet werden.', true);
+  }
+}
+
+async function exitTimerPiP(){
+  const v = document.getElementById('pipTimerVideo');
+  try{
+    if(typeof document !== 'undefined' && document.pictureInPictureElement === v){
+      await document.exitPictureInPicture();
+    } else if(v && v.webkitPresentationMode === 'picture-in-picture'){
+      v.webkitSetPresentationMode('inline');
     }
   }catch(e){}
 }
@@ -3462,6 +3592,7 @@ function startPhaseSchedule(phases, forName){
   document.getElementById('restSub').textContent = restLabel;
 
   armBgAudioFromNow();
+  updateMediaSessionMeta();
   saveTimerState();
   updateTimerUI();
   runTimerLoop();
@@ -3540,6 +3671,7 @@ function adjustTime(seconds){
   restEndTime = phaseSchedule[idx].endAt;
 
   if(!timerPaused) armBgAudioFromNow();
+  updateMediaSessionPosition();
   saveTimerState();
   updateTimerUI();
 }
@@ -3550,6 +3682,7 @@ function updateTimerUI(){
   document.getElementById('restTime').textContent = (m<10?'0':'') + m + ':' + (s<10?'0':'') + s;
   const pct = Math.max(0, Math.min(100, (restTimeLeft / Math.max(1, restTotalTime)) * 100));
   document.getElementById('restFill').style.width = pct + '%';
+  if(pipStream || isPipActive()) renderPipFrame();
 }
 
 function toggleTimerPause(){
@@ -3564,6 +3697,7 @@ function toggleTimerPause(){
     stopTimerWorker();
     stopBgAudio();
     btn.textContent = 'Weiter';
+    updateMediaSessionMeta();
     saveTimerState();
     updateTimerUI();
   } else {
@@ -3575,6 +3709,7 @@ function toggleTimerPause(){
     timerPaused = false;
     pausedAtMs = 0;
     armBgAudioFromNow();
+    updateMediaSessionMeta();
     saveTimerState();
     tickTimer();
     runTimerLoop();
@@ -3586,6 +3721,7 @@ function closeRest(){
   if(restInterval){ clearInterval(restInterval); restInterval = null; }
   stopTimerWorker();
   stopBgAudio();
+  exitTimerPiP();
   applyAudioSessionType('ambient');
   timerPaused = false;
   pausedAtMs = 0;
