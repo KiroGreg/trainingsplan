@@ -391,9 +391,9 @@
       <div class="note"><h4><span class="dot"></span>Backup & Telegram-Archiv</h4>
         <p>Jede abgeschlossene Einheit wird automatisch als Datei (mit Datum & Einheitsname) an deinen Gym-Telegram-Kanal geschickt – ohne Empfang landet sie sicher in der Warteschlange und geht raus, sobald wieder Verbindung besteht.</p>
         <div class="backup-row" style="flex-wrap:wrap;">
-          <button class="ghost" style="border-color:#2aabee;color:#8fd8ff;" onclick="openTelegramModal()">✈️ Telegram-Backup</button>
-          <button class="ghost" onclick="document.getElementById('backupFileIn').click()">📂 Datei laden (.json)</button>
-          <input type="file" id="backupFileIn" accept=".json,application/json" class="hidden" onchange="importBackupFile(event)">
+          <button class="ghost" style="border-color:#2aabee;color:#8fd8ff;" onclick="openTelegramModal()">✈️ Telegram-Sync & Archiv</button>
+          <button class="ghost" onclick="document.getElementById('backupFileIn').click()">📂 Dateien laden (1 oder viele .json)</button>
+          <input type="file" id="backupFileIn" accept=".json,application/json" multiple class="hidden" onchange="importBackupFile(event)">
         </div>
         <div class="backup-row">
           <button class="ghost" onclick="exportBackup()">⬇ Text-Backup kopieren</button>
@@ -1332,7 +1332,8 @@ let stdPreviewLvl = null;
 let selectedLogDate = TODAY();
 let histFilterMode = 'all';
 
-function saveLocal(){
+function saveLocal(touchTime=true){
+  if(touchTime && state && state.meta) state.meta.updatedAt = Date.now();
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
 }
 
@@ -2635,10 +2636,22 @@ function pickCalDateForLogging(iso){
   showToast(`📅 Trainingsdatum: ${formatDateDE(iso)}`);
 }
 
+function sessionSig(s){
+  if(!s) return '';
+  const itemsPart = (s.items || []).map(i => `${i.lid || i.name}:${i.summary}`).join(';');
+  return `${s.date || ''}|${s.unitLabel || ''}|${itemsPart}`;
+}
+
 function deleteSessionEntry(sessId){
   if(!confirm('Diesen Kalender-Eintrag wirklich löschen?')) return;
   const sess = (state.sessions || []).find(s => s.id === sessId);
   if(sess){
+    if(!Array.isArray(state.deletedSess)) state.deletedSess = [];
+    const sig = sessionSig(sess);
+    if(sig && !state.deletedSess.includes(sig)){
+      state.deletedSess.push(sig);
+      if(state.deletedSess.length > 80) state.deletedSess = state.deletedSess.slice(-80);
+    }
     // Zugehörige Einträge desselben Tages & derselben Zusammenfassung aus state.hist bereinigen
     (sess.items || []).forEach(it => {
       const arr = state.hist && state.hist[it.lid];
@@ -3054,6 +3067,8 @@ document.addEventListener('visibilitychange', () => {
     }
     if(loadTgQueue().length > 0){
       processTelegramQueue(true);
+    } else {
+      syncFromTelegramChannel(true);
     }
   }
 });
@@ -3289,13 +3304,17 @@ function calculateJump(){
 /* ---- Backup Export / Import & Telegram Auto-Backup mit Offline-Warteschlange ---- */
 const TG_CFG_KEY = 'sprungplan_tg_cfg_v1';
 const TG_QUEUE_KEY = 'sprungplan_tg_queue_v1';
-const TG_CHANNEL_INVITE = 'https://t.me/+I7IoR5g76RsyZDJi';
+const TG_CHANNEL_INVITE = 'https://t.me/+3Tlz4apV9xo1Y2Ni';
 let tgSending = false;
+let tgSyncing = false;
 
 function loadTgCfg(){
   let c = null;
   try{ c = JSON.parse(localStorage.getItem(TG_CFG_KEY)); }catch(e){}
-  return Object.assign({ botToken: '', chatId: '', chatTitle: '', autoSend: true, lastSentAt: '' }, c || {});
+  return Object.assign({
+    botToken: '', chatId: '', chatTitle: '', autoSend: true, autoSync: true,
+    lastSentAt: '', lastSyncedAt: '', lastPinnedMsgId: 0, sentSigs: [], pinHint: ''
+  }, c || {});
 }
 
 function saveTgCfg(cfg){
@@ -3389,9 +3408,10 @@ function enqueueTelegramItem(dateStr, unitLabel, bw, items, isFullSnap=false){
     fileName,
     caption,
     payloadJson,
+    sessSig: (!isFullSnap && items && items.length) ? sessionSig({ date: dateStr, unitLabel, items }) : '',
     lastError: ''
   });
-  saveTgQueue(q.slice(-30));
+  saveTgQueue(q.slice(-150));
   return fileName;
 }
 
@@ -3429,6 +3449,51 @@ function sendManualTelegramBackup(){
     return;
   }
   processTelegramQueue(false, fileName);
+}
+
+function sendAllSessionsToTelegram(){
+  const cfg = loadTgCfg();
+  const sessions = (state.sessions || []).slice().sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+  if(sessions.length === 0){
+    sendManualTelegramBackup();
+    return;
+  }
+  const sentSet = new Set(Array.isArray(cfg.sentSigs) ? cfg.sentSigs : []);
+  const unsent = sessions.filter(s => !sentSet.has(sessionSig(s)));
+  const toSend = unsent.length > 0 ? unsent : sessions;
+  if(unsent.length === 0 && !confirm(`Alle ${sessions.length} Einheiten wurden bereits gesendet. Trotzdem alle ${sessions.length} Dateien nochmal an den Kanal schicken?`)) return;
+
+  toSend.forEach(s => {
+    enqueueTelegramItem(s.date, s.unitLabel, s.bw || state.meta.bodyWeight, s.items || [], false);
+  });
+  if(!cfg.botToken || !cfg.chatId){
+    renderTelegramModal();
+    showToast(`${toSend.length} Einheiten in Warteschlange gelegt — bitte Bot verbinden.`, true);
+    return;
+  }
+  showToast(`📤 Sende ${toSend.length} Einheit${toSend.length>1?'en':''} nacheinander an Telegram...`);
+  processTelegramQueue(false);
+}
+
+function sleepMs(ms){ return new Promise(r => setTimeout(r, ms)); }
+
+async function pinLatestBackupMessage(botToken, chatId, msgId){
+  try{
+    const fd = new FormData();
+    fd.append('chat_id', String(chatId).trim());
+    fd.append('message_id', String(msgId));
+    fd.append('disable_notification', 'true');
+    const res = await fetch(`https://api.telegram.org/bot${botToken.trim()}/pinChatMessage`, { method: 'POST', body: fd });
+    const d = await res.json();
+    const cfg = loadTgCfg();
+    if(d && d.ok){
+      cfg.lastPinnedMsgId = msgId;
+      cfg.pinHint = '';
+    } else {
+      cfg.pinHint = 'Tipp: Gib dem Bot im Kanal das Admin-Recht „Nachrichten anheften“, damit sich Handy & Laptop vollautomatisch synchronisieren.';
+    }
+    saveTgCfg(cfg);
+  }catch(e){}
 }
 
 async function processTelegramQueue(silent=false, justQueuedFile=''){
@@ -3487,12 +3552,27 @@ async function processTelegramQueue(silent=false, justQueuedFile=''){
 
       if(data && data.ok){
         lastSentName = item.fileName;
+        const msgId = data.result && data.result.message_id;
         q.shift();
         sentCount++;
         saveTgQueue(q);
         const freshCfg = loadTgCfg();
         freshCfg.lastSentAt = new Date().toLocaleString('de-DE');
+        if(item.sessSig){
+          if(!Array.isArray(freshCfg.sentSigs)) freshCfg.sentSigs = [];
+          if(!freshCfg.sentSigs.includes(item.sessSig)) freshCfg.sentSigs.push(item.sessSig);
+          if(freshCfg.sentSigs.length > 200) freshCfg.sentSigs = freshCfg.sentSigs.slice(-200);
+        }
         saveTgCfg(freshCfg);
+        // Die letzte Datei im Durchlauf im Kanal anheften → anderes Gerät (Handy/Laptop) zieht sich diesen Stand automatisch!
+        if(q.length === 0 && msgId){
+          await pinLatestBackupMessage(cfg.botToken, cfg.chatId, msgId);
+        } else if(q.length > 0){
+          await sleepMs(1100); // Schonendes Tempo bei Massen-Uploads vieler Dateien
+        }
+      } else if(data && data.error_code === 429){
+        const waitSec = (data.parameters && data.parameters.retry_after) ? data.parameters.retry_after : 5;
+        await sleepMs((waitSec + 1) * 1000);
       } else {
         const desc = (data && data.description) ? data.description : 'Unbekannter Telegram-Fehler';
         item.lastError = desc;
@@ -3683,7 +3763,7 @@ function renderTelegramModal(){
       </div>
       <div class="rev-sub" style="margin:5px 0 0;line-height:1.45;">
         1. Bei Telegram <b>@BotFather</b> öffnen → <code>/newbot</code> senden → Token kopieren.<br>
-        2. Diesen Bot in deinen <a href="${TG_CHANNEL_INVITE}" target="_blank" rel="noopener" style="color:#8fd8ff">Gym-Kanal</a> als <b>Admin</b> hinzufügen & dort einmal <code>Start</code> posten.<br>
+        2. Diesen Bot in deinen <a href="${TG_CHANNEL_INVITE}" target="_blank" rel="noopener" style="color:#8fd8ff">Gym-Kanal</a> als <b>Admin</b> hinzufügen (<i>Nachrichten posten</i> & <i>Nachrichten anheften</i> anlassen) & dort kurz <code>Start</code> schreiben.<br>
         3. Token unten einfügen → <b>„🔍 Kanal erkennen“</b> klicken → fertig! <i>(Token bleibt nur lokal auf deinem Gerät.)</i>
       </div>
     </div>
@@ -3707,12 +3787,22 @@ function renderTelegramModal(){
 
     <label class="chk-row">
       <input type="checkbox" id="tgAutoChk" ${cfg.autoSend !== false ? 'checked' : ''}>
-      Immer automatisch beim Speichern einer Einheit als Datei an Telegram schicken
+      Automatisch beim Speichern einer Einheit als Datei an den Kanal schicken
     </label>
+    <label class="chk-row">
+      <input type="checkbox" id="tgAutoSyncChk" ${cfg.autoSync !== false ? 'checked' : ''} onchange="const c=loadTgCfg();c.autoSync=this.checked;saveTgCfg(c);">
+      Beim Öffnen automatisch neuesten Stand aus dem Kanal aufs Handy/Laptop holen
+    </label>
+    ${cfg.pinHint ? `<div style="font-size:11px;color:var(--warn);margin:4px 0;">💡 ${esc(cfg.pinHint)}</div>` : ''}
 
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
       <button class="btn-primary" style="flex:1 1 100%;padding:11px;font-size:16px;background:#2aabee;color:#041824;" onclick="saveTelegramSettings(true)">
-        ✈️ Speichern & Backup jetzt an Kanal senden
+        ✈️ Speichern & Komplett-Backup senden
+      </button>
+      <button class="mini-btn std" style="flex:1 1 48%;" onclick="syncFromTelegramChannel(false)">🔄 Vom Kanal aufs Gerät laden</button>
+      <button class="mini-btn hist" style="flex:1 1 48%;" onclick="sendAllSessionsToTelegram()">📤 Alle Einheiten einzeln senden (${(state.sessions||[]).length})</button>
+      <button class="mini-btn" style="flex:1 1 100%;border-color:rgba(179,136,255,.45);color:#d8c2ff;" onclick="document.getElementById('backupFileIn').click()">
+        📂 Mehrere .json-Dateien vom Laptop auswählen & zusammenführen
       </button>
       <button class="mini-btn" onclick="saveTelegramSettings(false)">💾 Nur speichern</button>
       <button class="mini-btn" onclick="copyTgCredentials()">📋 Login kopieren</button>
@@ -3720,16 +3810,192 @@ function renderTelegramModal(){
     </div>
 
     <div class="move-sec">
-      <div style="font-size:12.5px;font-weight:600;color:var(--ink);margin-bottom:5px;">📦 Warteschlange & Status</div>
+      <div style="font-size:12.5px;font-weight:600;color:var(--ink);margin-bottom:5px;">📦 Warteschlange & Sync-Status${cfg.lastSyncedAt ? ` <small style="font-weight:400;color:var(--muted)">· Sync: ${esc(cfg.lastSyncedAt)}</small>` : ''}</div>
       ${queueHtml}
     </div>
   `;
 }
 
+/* Intelligentes Zusammenführen zweier Stände (ohne Duplikate, behält alle Einheiten & Verläufe) */
+function mergeStates(baseRaw, incRaw){
+  const a = migrateState(clone(baseRaw));
+  const b = migrateState(clone(incRaw));
+  const aTime = (a.meta && a.meta.updatedAt) || 0;
+  const bTime = (b.meta && b.meta.updatedAt) || 0;
+  const newer = bTime >= aTime ? clone(b) : clone(a);
+  const older = bTime >= aTime ? a : b;
+
+  const delSet = new Set([...(a.deletedSess || []), ...(b.deletedSess || [])]);
+  newer.deletedSess = Array.from(delSet).slice(-80);
+
+  // Körpergewichts-Verlauf zusammenführen
+  const bwMap = new Map();
+  [...(older.meta.bwHistory || []), ...(newer.meta.bwHistory || [])].forEach(e => {
+    if(e && e.date) bwMap.set(e.date, e);
+  });
+  newer.meta.bwHistory = Array.from(bwMap.values()).sort((x, y) => x.date.localeCompare(y.date)).slice(-60);
+
+  // Übungs-Statistiken (hist) pro lid zusammenführen
+  if(!newer.hist) newer.hist = {};
+  const allLids = new Set([...Object.keys(older.hist || {}), ...Object.keys(newer.hist || {})]);
+  allLids.forEach(lid => {
+    const combined = [];
+    const seen = new Set();
+    [...((older.hist && older.hist[lid]) || []), ...((newer.hist && newer.hist[lid]) || [])].forEach(h => {
+      if(!h) return;
+      const k = `${h.date || ''}|${h.summary || ''}|${h.mode || ''}`;
+      if(!seen.has(k)){
+        seen.add(k);
+        combined.push(h);
+      }
+    });
+    combined.sort((x, y) => (x.date || '').localeCompare(y.date || ''));
+    newer.hist[lid] = combined.slice(-100);
+  });
+
+  // Kalender-Einheiten (sessions) zusammenführen
+  const sessList = [];
+  const seenSess = new Set();
+  [...(older.sessions || []), ...(newer.sessions || [])].forEach(s => {
+    if(!s || !s.date) return;
+    const sig = sessionSig(s);
+    if(delSet.has(sig) || seenSess.has(sig)) return;
+    seenSess.add(sig);
+    sessList.push(s);
+  });
+  sessList.sort((x, y) => (x.date || '').localeCompare(y.date || ''));
+  newer.sessions = sessList;
+  newer.meta.updatedAt = Math.max(aTime, bTime, Date.now());
+  return newer;
+}
+
+function mergeParsedBackupObject(accState, parsed, fallbackTime=0){
+  let next = accState;
+  if(parsed && parsed.state && parsed.state.push && parsed.state.pull){
+    const incoming = clone(parsed.state);
+    if(!incoming.meta) incoming.meta = {};
+    if(!incoming.meta.updatedAt && parsed.exportedAt){
+      const t = Date.parse(parsed.exportedAt);
+      if(!isNaN(t)) incoming.meta.updatedAt = t;
+    }
+    next = mergeStates(next, incoming);
+  } else if(parsed && parsed.push && parsed.pull){
+    const incoming = clone(parsed);
+    if(!incoming.meta) incoming.meta = {};
+    if(!incoming.meta.updatedAt && fallbackTime) incoming.meta.updatedAt = fallbackTime;
+    next = mergeStates(next, incoming);
+  } else if(parsed && parsed.workoutDate && Array.isArray(parsed.exercises)){
+    // Reine Einzel-Einheit-Datei ohne eingebetteten Gesamtstand
+    next = clone(next);
+  } else {
+    throw new Error('Ungültiges Format');
+  }
+
+  // Falls die Datei zusätzlich explizite Einheits-Daten obenauf trägt, sicherstellen, dass sie im Kalender & Verlauf liegen
+  if(parsed && parsed.workoutDate && parsed.unit && Array.isArray(parsed.exercises) && parsed.exercises.length > 0){
+    const syntheticSess = {
+      id: 'sess_imp_' + Math.random().toString(36).slice(2,7),
+      date: parsed.workoutDate,
+      uid: 'imported',
+      unitLabel: parsed.unit,
+      bw: parsed.bodyWeight || (next.meta && next.meta.bodyWeight) || 71.5,
+      items: parsed.exercises
+    };
+    const sig = sessionSig(syntheticSess);
+    const delSet = new Set(next.deletedSess || []);
+    if(!delSet.has(sig) && !(next.sessions || []).some(s => sessionSig(s) === sig)){
+      next.sessions = [...(next.sessions || []), syntheticSess].sort((x, y) => (x.date || '').localeCompare(y.date || ''));
+    }
+    if(!next.hist) next.hist = {};
+    parsed.exercises.forEach(it => {
+      if(!it || !it.lid) return;
+      if(!Array.isArray(next.hist[it.lid])) next.hist[it.lid] = [];
+      const exists = next.hist[it.lid].some(h => h.date === parsed.workoutDate && h.summary === it.summary);
+      if(!exists){
+        next.hist[it.lid].push({
+          date: parsed.workoutDate,
+          src: parsed.unit,
+          mode: it.mode || '',
+          summary: it.summary || '',
+          maxW: null,
+          bw: syntheticSess.bw,
+          setsCount: it.setsCount || 1,
+          egymMax: null
+        });
+        next.hist[it.lid].sort((x, y) => (x.date || '').localeCompare(y.date || ''));
+      }
+    });
+  }
+  return next;
+}
+
+async function syncFromTelegramChannel(silent=true){
+  if(tgSyncing) return;
+  const cfg = loadTgCfg();
+  if(!cfg.botToken || !cfg.chatId) return;
+  if(silent && cfg.autoSync === false) return;
+  if(typeof navigator !== 'undefined' && navigator.onLine === false){
+    if(!silent) showToast('📴 Keine Internetverbindung zum Abrufen aus Telegram.', true);
+    return;
+  }
+
+  tgSyncing = true;
+  try{
+    const fd = new FormData();
+    fd.append('chat_id', String(cfg.chatId).trim());
+    const chatRes = await fetch(`https://api.telegram.org/bot${cfg.botToken.trim()}/getChat`, { method: 'POST', body: fd });
+    const chatData = await chatRes.json();
+    if(!chatData || !chatData.ok){
+      if(!silent) showToast('⚠️ Kanal konnte nicht abgefragt werden: ' + ((chatData && chatData.description) || 'Fehler'), true);
+      return;
+    }
+    const pin = chatData.result && chatData.result.pinned_message;
+    const doc = pin && pin.document;
+    if(!doc || !doc.file_id){
+      if(!silent) showToast('Noch keine angeheftete Backup-Datei im Kanal gefunden (sende zuerst 1 Backup vom Laptop/Handy).', true);
+      return;
+    }
+    if(silent && cfg.lastPinnedMsgId && pin.message_id === cfg.lastPinnedMsgId){
+      return; // Bereits auf dem neuesten Stand
+    }
+
+    const fdFile = new FormData();
+    fdFile.append('file_id', doc.file_id);
+    const fileRes = await fetch(`https://api.telegram.org/bot${cfg.botToken.trim()}/getFile`, { method: 'POST', body: fdFile });
+    const fileData = await fileRes.json();
+    if(!fileData || !fileData.ok || !fileData.result || !fileData.result.file_path){
+      if(!silent) showToast('⚠️ Backup-Datei konnte nicht von Telegram geladen werden.', true);
+      return;
+    }
+
+    const dlRes = await fetch(`https://api.telegram.org/file/bot${cfg.botToken.trim()}/${fileData.result.file_path}`);
+    const rawText = await dlRes.text();
+    const parsed = JSON.parse(rawText);
+
+    const beforeSess = (state.sessions || []).length;
+    state = mergeParsedBackupObject(state, parsed);
+    saveLocal(false);
+
+    const freshCfg = loadTgCfg();
+    freshCfg.lastPinnedMsgId = pin.message_id;
+    freshCfg.lastSyncedAt = new Date().toLocaleString('de-DE');
+    saveTgCfg(freshCfg);
+
+    renderView();
+    if(!document.getElementById('tgModal').classList.contains('hidden')) renderTelegramModal();
+    const afterSess = (state.sessions || []).length;
+    if(!silent || afterSess > beforeSess){
+      showToast(`🔄 Mit Telegram-Kanal synchronisiert (${afterSess} gespeicherte Einheiten)!`);
+    }
+  }catch(e){
+    if(!silent) showToast('⚠️ Synchronisation fehlgeschlagen — bitte Verbindung prüfen.', true);
+  }finally{
+    tgSyncing = false;
+  }
+}
+
 function applyImportedPayload(parsed){
-  const target = (parsed && parsed.state && parsed.state.push && parsed.state.pull) ? parsed.state : parsed;
-  if(!target || !target.push || !target.pull) throw new Error('Ungültiges Format');
-  state = migrateState(target);
+  state = mergeParsedBackupObject(state, parsed, Date.now());
   saveLocal();
   renderView();
 }
@@ -3749,26 +4015,64 @@ function importBackup(){
   if(!raw) return;
   try{
     applyImportedPayload(JSON.parse(raw));
-    showToast('Backup erfolgreich wiederhergestellt & verknüpft!');
+    showToast('Backup erfolgreich zusammengeführt & gespeichert!');
   }catch(e){
     alert('Backup konnte nicht gelesen werden.');
   }
 }
 
-function importBackupFile(event){
-  const f = event.target.files && event.target.files[0];
-  if(!f) return;
-  const reader = new FileReader();
-  reader.onload = e => {
-    try{
-      applyImportedPayload(JSON.parse(e.target.result));
-      showToast(`✓ Datei „${f.name}“ erfolgreich wiederhergestellt!`);
-    }catch(err){
-      alert('Die gewählte JSON-Datei konnte nicht als Trainingsplan-Backup gelesen werden.');
-    }
-    event.target.value = '';
-  };
-  reader.readAsText(f);
+async function importBackupFile(event){
+  const files = Array.from((event.target && event.target.files) || []);
+  if(files.length === 0) return;
+
+  const readOne = f => new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = e => {
+      try { resolve({ name: f.name, lastModified: f.lastModified || 0, data: JSON.parse(e.target.result) }); }
+      catch(err){ reject(new Error(f.name)); }
+    };
+    reader.onerror = () => reject(new Error(f.name));
+    reader.readAsText(f);
+  });
+
+  let loaded = [];
+  const failed = [];
+  for(const f of files){
+    try { loaded.push(await readOne(f)); }
+    catch(err){ failed.push(f.name); }
+  }
+  event.target.value = '';
+
+  if(loaded.length === 0){
+    alert('Keine gültige Trainingsplan-JSON-Datei gefunden.');
+    return;
+  }
+
+  // Chronologisch sortieren, damit der neueste Planstand gewinnt und alle Einheiten zusammengeführt werden
+  loaded.sort((a, b) => {
+    const ta = Date.parse((a.data && a.data.exportedAt) || (a.data && a.data.workoutDate) || '') || a.lastModified;
+    const tb = Date.parse((b.data && b.data.exportedAt) || (b.data && b.data.workoutDate) || '') || b.lastModified;
+    return ta - tb;
+  });
+
+  let merged = state;
+  loaded.forEach(item => {
+    merged = mergeParsedBackupObject(merged, item.data, item.lastModified);
+  });
+  state = merged;
+  saveLocal();
+  renderView();
+  if(!document.getElementById('tgModal').classList.contains('hidden')) renderTelegramModal();
+
+  const cfg = loadTgCfg();
+  if(cfg.botToken && cfg.chatId){
+    const totalSess = (state.sessions || []).length;
+    const snapName = enqueueTelegramItem(TODAY(), `Sammel-Archiv-${totalSess}-Einh`, state.meta.bodyWeight, [], true);
+    processTelegramQueue(false, snapName);
+    showToast(`✓ ${loaded.length} Datei${loaded.length>1?'en':''} zusammengeführt & für Handy an Kanal gesendet!${failed.length ? ` (${failed.length} übersprungen)` : ''}`);
+  } else {
+    showToast(`✓ ${loaded.length} Datei${loaded.length>1?'en':''} erfolgreich zusammengeführt (${(state.sessions||[]).length} Einheiten im Kalender)!`);
+  }
 }
 
 /* ---- Password & Reset ---- */
@@ -3811,7 +4115,7 @@ document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () =>
 renderView();
 restoreTimerState();
 updateTgBadge();
-processTelegramQueue(true);
+processTelegramQueue(true).then(() => syncFromTelegramChannel(true));
 if(navigator.storage && navigator.storage.persist){ navigator.storage.persist().catch(()=>{}); }
 </script>
 </body>
