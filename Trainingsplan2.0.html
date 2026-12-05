@@ -43,9 +43,14 @@
     font-size:12px;letter-spacing:.02em;cursor:pointer;display:inline-flex;align-items:center;gap:3px;}
   .fj-top-btn:active, .fj-top-btn.active{background:var(--warn);color:#1a0d09;}
   .cal-top-btn{background:rgba(47,181,116,.13);border:1px solid var(--done);color:#9ce7bf;
-    border-radius:8px;padding:4px 6.5px;font-family:'Barlow Condensed',sans-serif;font-weight:700;
+    border-radius:8px;padding:4px 6px;font-family:'Barlow Condensed',sans-serif;font-weight:700;
     font-size:12px;letter-spacing:.02em;cursor:pointer;display:inline-flex;align-items:center;gap:3px;}
   .cal-top-btn:active{background:var(--done);color:#091f14;}
+  .tg-top-btn{background:rgba(42,171,238,.14);border:1px solid #2aabee;color:#8fd8ff;
+    border-radius:8px;padding:4px 6px;font-family:'Barlow Condensed',sans-serif;font-weight:700;
+    font-size:12px;letter-spacing:.02em;cursor:pointer;display:inline-flex;align-items:center;gap:3px;}
+  .tg-top-btn:active{background:#2aabee;color:#041824;}
+  .tg-top-btn.pending{border-color:var(--warn);color:#ffe0ab;background:rgba(255,180,84,.15);}
   .std-top-btn{background:rgba(179,136,255,.13);border:1px solid var(--purple);color:#d8c2ff;
     border-radius:8px;padding:4px 6.5px;font-family:'Barlow Condensed',sans-serif;font-weight:700;
     font-size:12px;letter-spacing:.02em;cursor:pointer;display:inline-flex;align-items:center;gap:3px;}
@@ -340,6 +345,7 @@
       <div class="header-top">
         <div class="eyebrow">Volleyball · Kraft · Sprung · Wuchs</div>
         <div class="top-btns">
+          <button id="tgTopBtn" class="tg-top-btn" onclick="openTelegramModal()">✈️ TG <span id="tgBadge" class="badge hidden">0</span></button>
           <button class="cal-top-btn" onclick="openCalendarModal()">📅 Kalender</button>
           <button class="std-top-btn" onclick="openStandardsModal()">📊 Normen</button>
           <button id="chkBtn" class="chk-top-btn" onclick="openReviewModal()">🧠 Check <span id="chkBadge" class="badge hidden">0</span></button>
@@ -382,11 +388,16 @@
         <p><b>Alle 4 Wochen (28 Tage) oder nach 6 Einheiten:</b> Erinnerung zur neuen <b>E-Gym Maximalkraft-Messung</b>. <b>Alle 6 Wochen (42 Tage) oder nach 12 Einheiten / Plateau:</b> Mesozyklus-Check für Anpassung oder Übungsvariation.</p></div>
       <div class="note"><h4><span class="dot b"></span>Meniskus zuerst</h4>
         <p>Die Anfänger-Normen sind das <b>Ziel am Ende von 1,5 Jahren</b> (freie Langhantel). Steigere Gewichte nur bei sauberer Technik und schmerzfreiem Knie.</p></div>
-      <div class="note"><h4><span class="dot"></span>Backup deiner Daten</h4>
-        <p>Vor einem Datei-Update kannst du deinen kompletten Verlauf, dein Körpergewicht & eigene Übungen sichern.</p>
+      <div class="note"><h4><span class="dot"></span>Backup & Telegram-Archiv</h4>
+        <p>Jede abgeschlossene Einheit wird automatisch als Datei (mit Datum & Einheitsname) an deinen Gym-Telegram-Kanal geschickt – ohne Empfang landet sie sicher in der Warteschlange und geht raus, sobald wieder Verbindung besteht.</p>
+        <div class="backup-row" style="flex-wrap:wrap;">
+          <button class="ghost" style="border-color:#2aabee;color:#8fd8ff;" onclick="openTelegramModal()">✈️ Telegram-Backup</button>
+          <button class="ghost" onclick="document.getElementById('backupFileIn').click()">📂 Datei laden (.json)</button>
+          <input type="file" id="backupFileIn" accept=".json,application/json" class="hidden" onchange="importBackupFile(event)">
+        </div>
         <div class="backup-row">
-          <button class="ghost" onclick="exportBackup()">⬇ Backup kopieren</button>
-          <button class="ghost" onclick="importBackup()">⬆ Backup einfügen</button>
+          <button class="ghost" onclick="exportBackup()">⬇ Text-Backup kopieren</button>
+          <button class="ghost" onclick="importBackup()">⬆ Text-Backup einfügen</button>
         </div>
       </div>
     </div>
@@ -646,6 +657,20 @@
     <div id="calBody"></div>
     <div class="pw-actions">
       <button class="ghost" onclick="closeCalendarModal()">Schließen</button>
+    </div>
+  </div>
+</div>
+
+<!-- Telegram Auto-Backup & Offline Queue Modal -->
+<div id="tgModal" class="modal hidden">
+  <div class="modal-card">
+    <div class="modal-head">
+      <h3>✈️ Telegram Auto-Backup & Warteschlange</h3>
+      <button class="modal-close" onclick="closeTelegramModal()">✕</button>
+    </div>
+    <div id="tgBody"></div>
+    <div class="pw-actions">
+      <button class="ghost" onclick="closeTelegramModal()">Schließen</button>
     </div>
   </div>
 </div>
@@ -2448,8 +2473,9 @@ function logCurrentSession(overrideDate){
 
   selectedLogDate = TODAY();
   saveLocal();
+  enqueueWorkoutTelegramBackup(logDate, curUnit.label, sessionItems);
   renderView();
-  showToast(`✓ ${loggedCount} Übung${loggedCount>1?'en':''} für ${formatDateDE(logDate)} im Verlauf & Kalender gespeichert!`);
+  showToast(`✓ ${loggedCount} Übung${loggedCount>1?'en':''} für ${formatDateDE(logDate)} gespeichert!`);
   if(newDue) setTimeout(() => openReviewModal(), 650);
 }
 
@@ -2707,7 +2733,10 @@ function renderCalendarModal(){
         <div class="hist-item" style="margin-top:8px;">
           <div class="hist-top">
             <span><b style="color:var(--ink)">${esc(sess.unitLabel)}</b>${sess.bw ? ` · ${sess.bw} kg KG` : ''}</span>
-            <button class="set-del" title="Eintrag löschen" onclick="deleteSessionEntry('${esc(sess.id)}')">🗑</button>
+            <span style="display:inline-flex;gap:6px;align-items:center;">
+              <button class="set-del" style="color:#8fd8ff;font-size:13px;" title="Diese Einheit an Telegram senden" onclick="resendSessionToTelegram('${esc(sess.id)}')">✈️ Senden</button>
+              <button class="set-del" title="Eintrag löschen" onclick="deleteSessionEntry('${esc(sess.id)}')">🗑</button>
+            </span>
           </div>
           ${(sess.items || []).map(it => `
             <div style="font-size:12px;margin-top:3px;">
@@ -3023,6 +3052,9 @@ document.addEventListener('visibilitychange', () => {
     if(restInterval || localStorage.getItem(TIMER_STORAGE_KEY)){
       restoreTimerState();
     }
+    if(loadTgQueue().length > 0){
+      processTelegramQueue(true);
+    }
   }
 });
 
@@ -3254,7 +3286,454 @@ function calculateJump(){
   }
 }
 
-/* ---- Backup Export / Import ---- */
+/* ---- Backup Export / Import & Telegram Auto-Backup mit Offline-Warteschlange ---- */
+const TG_CFG_KEY = 'sprungplan_tg_cfg_v1';
+const TG_QUEUE_KEY = 'sprungplan_tg_queue_v1';
+const TG_CHANNEL_INVITE = 'https://t.me/+I7IoR5g76RsyZDJi';
+let tgSending = false;
+
+function loadTgCfg(){
+  let c = null;
+  try{ c = JSON.parse(localStorage.getItem(TG_CFG_KEY)); }catch(e){}
+  return Object.assign({ botToken: '', chatId: '', chatTitle: '', autoSend: true, lastSentAt: '' }, c || {});
+}
+
+function saveTgCfg(cfg){
+  try{ localStorage.setItem(TG_CFG_KEY, JSON.stringify(cfg)); }catch(e){}
+}
+
+function loadTgQueue(){
+  let q = null;
+  try{ q = JSON.parse(localStorage.getItem(TG_QUEUE_KEY)); }catch(e){}
+  return Array.isArray(q) ? q : [];
+}
+
+function saveTgQueue(q){
+  try{ localStorage.setItem(TG_QUEUE_KEY, JSON.stringify(q)); }catch(e){}
+  updateTgBadge();
+}
+
+function updateTgBadge(){
+  const q = loadTgQueue();
+  const btn = document.getElementById('tgTopBtn');
+  const badge = document.getElementById('tgBadge');
+  if(!btn || !badge) return;
+  if(q.length > 0){
+    btn.classList.add('pending');
+    badge.textContent = q.length;
+    badge.classList.remove('hidden');
+  } else {
+    btn.classList.remove('pending');
+    badge.classList.add('hidden');
+  }
+}
+
+function slugifyUnitName(label){
+  return String(label || 'Training')
+    .replace(/×/g, 'x')
+    .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue')
+    .replace(/Ä/g, 'Ae').replace(/Ö/g, 'Oe').replace(/Ü/g, 'Ue')
+    .replace(/ß/g, 'ss')
+    .replace(/[^a-zA-Z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'Training';
+}
+
+function makeWorkoutFileName(dateStr, unitLabel){
+  return `${dateStr || TODAY()}_${slugifyUnitName(unitLabel)}.json`;
+}
+
+function buildTelegramCaption(dateStr, unitLabel, bw, items, isFullSnap=false){
+  const lines = [];
+  if(isFullSnap){
+    lines.push(`💾 Komplett-Backup · ${unitLabel || 'Trainingsplan'}`);
+    lines.push(`📅 Stand: ${formatDateDE(dateStr)}${bw ? ' · ⚖️ ' + bw + ' kg' : ''}`);
+  } else {
+    lines.push(`🏋️ Einheit: ${unitLabel}`);
+    lines.push(`📅 Datum: ${formatDateDE(dateStr)}${bw ? ' · ⚖️ ' + bw + ' kg' : ''}`);
+  }
+  if(Array.isArray(items) && items.length > 0){
+    lines.push('───────────────');
+    items.forEach(it => {
+      const m = it.mode ? ` (${it.mode})` : '';
+      lines.push(`• ${it.name}${m}: ${it.summary}`);
+    });
+  }
+  lines.push('');
+  lines.push('📎 Datei enthält Einheit + Komplett-Backup (.json)');
+  let text = lines.join('\n');
+  if(text.length > 980){
+    text = text.slice(0, 950) + '\n…\n📎 Komplettes Backup in der Datei (.json)';
+  }
+  return text;
+}
+
+function enqueueTelegramItem(dateStr, unitLabel, bw, items, isFullSnap=false){
+  const fileName = makeWorkoutFileName(dateStr, unitLabel);
+  const caption = buildTelegramCaption(dateStr, unitLabel, bw, items, isFullSnap);
+  const payloadJson = JSON.stringify({
+    type: isFullSnap ? 'sprungplan_full_backup' : 'sprungplan_workout_backup',
+    exportedAt: new Date().toISOString(),
+    workoutDate: dateStr,
+    unit: unitLabel,
+    bodyWeight: bw,
+    exercises: items || [],
+    state: state
+  }, null, 2);
+
+  const q = loadTgQueue();
+  q.push({
+    id: 'tg_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2,6),
+    createdAt: new Date().toISOString(),
+    date: dateStr,
+    unitLabel,
+    fileName,
+    caption,
+    payloadJson,
+    lastError: ''
+  });
+  saveTgQueue(q.slice(-30));
+  return fileName;
+}
+
+function enqueueWorkoutTelegramBackup(dateStr, unitLabel, sessionItems){
+  const cfg = loadTgCfg();
+  if(cfg.autoSend === false) return;
+  const fileName = enqueueTelegramItem(dateStr, unitLabel, state.meta.bodyWeight, sessionItems, false);
+  if(cfg.botToken && cfg.chatId){
+    processTelegramQueue(false, fileName);
+  }
+}
+
+function resendSessionToTelegram(sessId){
+  const sess = (state.sessions || []).find(s => s.id === sessId);
+  if(!sess) return;
+  const cfg = loadTgCfg();
+  const fileName = enqueueTelegramItem(sess.date, sess.unitLabel, sess.bw || state.meta.bodyWeight, sess.items || [], false);
+  if(!cfg.botToken || !cfg.chatId){
+    closeCalendarModal();
+    openTelegramModal();
+    showToast(`„${fileName}“ in Warteschlange gelegt — bitte hier einmalig Bot verbinden`, true);
+    return;
+  }
+  processTelegramQueue(false, fileName);
+}
+
+function sendManualTelegramBackup(){
+  const cfg = loadTgCfg();
+  const today = TODAY();
+  const totalSess = (state.sessions || []).length;
+  const fileName = enqueueTelegramItem(today, `Komplett-Backup-${totalSess}-Einh`, state.meta.bodyWeight, [], true);
+  if(!cfg.botToken || !cfg.chatId){
+    renderTelegramModal();
+    showToast('In Warteschlange gelegt — bitte erst Bot-Token & Kanal-ID speichern.', true);
+    return;
+  }
+  processTelegramQueue(false, fileName);
+}
+
+async function processTelegramQueue(silent=false, justQueuedFile=''){
+  if(tgSending) return;
+  const cfg = loadTgCfg();
+  if(!cfg.botToken || !cfg.chatId){
+    updateTgBadge();
+    return;
+  }
+  let q = loadTgQueue();
+  if(q.length === 0){
+    updateTgBadge();
+    return;
+  }
+  if(typeof navigator !== 'undefined' && navigator.onLine === false){
+    updateTgBadge();
+    if(!silent){
+      showToast(`📴 Kein Empfang — „${justQueuedFile || q[q.length-1].fileName}“ in Warteschlange (${q.length}), wird bei Verbindung automatisch gesendet!`);
+    }
+    if(!document.getElementById('tgModal').classList.contains('hidden')) renderTelegramModal();
+    return;
+  }
+
+  tgSending = true;
+  let sentCount = 0;
+  let lastSentName = '';
+  try{
+    while(q.length > 0){
+      const item = q[0];
+      const fd = new FormData();
+      fd.append('chat_id', String(cfg.chatId).trim());
+      fd.append('caption', item.caption || item.fileName);
+      const blob = new Blob([item.payloadJson], { type: 'application/json' });
+      fd.append('document', blob, item.fileName);
+
+      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), 15000) : null;
+      let res, data;
+      try{
+        res = await fetch(`https://api.telegram.org/bot${cfg.botToken.trim()}/sendDocument`, {
+          method: 'POST',
+          body: fd,
+          signal: ctrl ? ctrl.signal : undefined
+        });
+        if(timer) clearTimeout(timer);
+        data = await res.json();
+      }catch(netErr){
+        if(timer) clearTimeout(timer);
+        item.lastError = 'Keine Verbindung / Timeout — automatischer Neuversuch sobald online';
+        saveTgQueue(q);
+        if(!silent){
+          showToast(`⏳ Kein stabiler Empfang — in Warteschlange gespeichert (${q.length}), geht automatisch raus!`);
+        }
+        break;
+      }
+
+      if(data && data.ok){
+        lastSentName = item.fileName;
+        q.shift();
+        sentCount++;
+        saveTgQueue(q);
+        const freshCfg = loadTgCfg();
+        freshCfg.lastSentAt = new Date().toLocaleString('de-DE');
+        saveTgCfg(freshCfg);
+      } else {
+        const desc = (data && data.description) ? data.description : 'Unbekannter Telegram-Fehler';
+        item.lastError = desc;
+        saveTgQueue(q);
+        if(!silent){
+          showToast(`⚠️ Telegram-Fehler: ${desc} (Datei bleibt sicher in Warteschlange)`, true);
+        }
+        break;
+      }
+    }
+  }finally{
+    tgSending = false;
+    updateTgBadge();
+    if(!document.getElementById('tgModal').classList.contains('hidden')) renderTelegramModal();
+  }
+
+  if(sentCount > 0){
+    showToast(sentCount === 1 ? `✈️ An Telegram gesendet: ${lastSentName}` : `✈️ ${sentCount} Einheiten aus Warteschlange an Telegram gesendet!`);
+  }
+}
+
+window.addEventListener('online', () => { processTelegramQueue(false); });
+setInterval(() => {
+  if(loadTgQueue().length > 0 && (typeof navigator === 'undefined' || navigator.onLine !== false)){
+    processTelegramQueue(true);
+  }
+}, 30000);
+
+function openTelegramModal(){
+  renderTelegramModal();
+  document.getElementById('tgModal').classList.remove('hidden');
+}
+
+function closeTelegramModal(){
+  document.getElementById('tgModal').classList.add('hidden');
+}
+
+function toggleTgTokenVis(){
+  const inp = document.getElementById('tgTokenIn');
+  if(inp) inp.type = inp.type === 'password' ? 'text' : 'password';
+}
+
+async function detectTelegramChannel(){
+  const tokenEl = document.getElementById('tgTokenIn');
+  const chatEl = document.getElementById('tgChatIn');
+  const msgEl = document.getElementById('tgDetectMsg');
+  const token = (tokenEl ? tokenEl.value : '').trim();
+  if(!token){
+    showToast('Bitte zuerst den Bot-Token von @BotFather einfügen.', true);
+    return;
+  }
+  if(msgEl){ msgEl.textContent = '🔍 Suche nach deinem Kanal...'; msgEl.classList.remove('hidden'); }
+  try{
+    const res = await fetch(`https://api.telegram.org/bot${token}/getUpdates`);
+    const data = await res.json();
+    if(!data || !data.ok){
+      const err = (data && data.description) ? data.description : 'Ungültiger Token';
+      if(msgEl) msgEl.innerHTML = `<span style="color:var(--danger)">⚠️ ${esc(err)}</span>`;
+      return;
+    }
+    const updates = (data.result || []).slice().reverse();
+    let foundChat = null;
+    for(const u of updates){
+      const c = (u.channel_post && u.channel_post.chat)
+             || (u.edited_channel_post && u.edited_channel_post.chat)
+             || (u.my_chat_member && u.my_chat_member.chat)
+             || (u.message && u.message.chat);
+      if(c && (c.type === 'channel' || c.type === 'supergroup')){
+        foundChat = c;
+        break;
+      }
+      if(c && !foundChat) foundChat = c;
+    }
+    if(foundChat){
+      if(chatEl) chatEl.value = String(foundChat.id);
+      const cfg = loadTgCfg();
+      cfg.botToken = token;
+      cfg.chatId = String(foundChat.id);
+      cfg.chatTitle = foundChat.title || foundChat.username || 'Telegram-Chat';
+      saveTgCfg(cfg);
+      if(msgEl){
+        msgEl.innerHTML = `<span style="color:var(--done)">✓ Erkannt: <b>${esc(cfg.chatTitle)}</b> (<code>${esc(cfg.chatId)}</code>) — gespeichert!</span>`;
+      }
+      showToast(`✓ Kanal „${cfg.chatTitle}“ erkannt!`);
+      processTelegramQueue(false);
+    } else {
+      if(msgEl){
+        msgEl.innerHTML = `<span style="color:var(--warn)">Noch kein Signal gefunden: Füge den Bot als <b>Admin</b> in deinen Kanal (<a href="${TG_CHANNEL_INVITE}" target="_blank" style="color:#8fd8ff">Kanal öffnen</a>) hinzu, schreibe dort kurz <b>Start</b> rein und klicke nochmal auf „🔍 Kanal erkennen“.</span>`;
+      }
+    }
+  }catch(e){
+    if(msgEl) msgEl.innerHTML = `<span style="color:var(--danger)">⚠️ Keine Internetverbindung für die Erkennung.</span>`;
+  }
+}
+
+function saveTelegramSettings(andSendTest=false){
+  const cfg = loadTgCfg();
+  cfg.botToken = (document.getElementById('tgTokenIn').value || '').trim();
+  cfg.chatId = (document.getElementById('tgChatIn').value || '').trim();
+  cfg.autoSend = document.getElementById('tgAutoChk').checked;
+  saveTgCfg(cfg);
+  if(!cfg.botToken || !cfg.chatId){
+    showToast('Einstellungen gespeichert (für Versand fehlen noch Token oder Kanal-ID).', true);
+    renderTelegramModal();
+    return;
+  }
+  if(andSendTest){
+    sendManualTelegramBackup();
+  } else {
+    showToast('✓ Telegram-Einstellungen gespeichert');
+    processTelegramQueue(false);
+    renderTelegramModal();
+  }
+}
+
+function copyTgCredentials(){
+  const cfg = loadTgCfg();
+  if(!cfg.botToken || !cfg.chatId){
+    showToast('Noch keine vollständigen Zugangsdaten vorhanden', true);
+    return;
+  }
+  const str = JSON.stringify({ tgSetup: 1, botToken: cfg.botToken, chatId: cfg.chatId, chatTitle: cfg.chatTitle });
+  if(navigator.clipboard){
+    navigator.clipboard.writeText(str).then(() => showToast('📋 Zugangsdaten kopiert — auf dem Zweitgerät einfügen!'))
+      .catch(() => prompt('Zugangsdaten kopieren:', str));
+  } else {
+    prompt('Zugangsdaten kopieren:', str);
+  }
+}
+
+function pasteTgCredentials(){
+  const raw = prompt('Kopierte Telegram-Zugangsdaten hier einfügen:');
+  if(!raw) return;
+  try{
+    const p = JSON.parse(raw);
+    if(!p.botToken || !p.chatId) throw new Error('Ungültig');
+    const cfg = loadTgCfg();
+    cfg.botToken = p.botToken;
+    cfg.chatId = String(p.chatId);
+    cfg.chatTitle = p.chatTitle || '';
+    cfg.autoSend = true;
+    saveTgCfg(cfg);
+    renderTelegramModal();
+    showToast('✓ Zugangsdaten übernommen!');
+    processTelegramQueue(false);
+  }catch(e){
+    showToast('Konnte Zugangsdaten nicht lesen', true);
+  }
+}
+
+function removeQueueItem(id){
+  const q = loadTgQueue().filter(x => x.id !== id);
+  saveTgQueue(q);
+  renderTelegramModal();
+}
+
+function renderTelegramModal(){
+  const cfg = loadTgCfg();
+  const q = loadTgQueue();
+  const connected = !!(cfg.botToken && cfg.chatId);
+
+  let queueHtml = '';
+  if(q.length === 0){
+    queueHtml = `<div style="font-size:12px;color:var(--done);">✓ Warteschlange leer — alles versendet${cfg.lastSentAt ? ` (zuletzt: ${esc(cfg.lastSentAt)})` : ''}.</div>`;
+  } else {
+    queueHtml = `
+      <div style="font-size:12px;color:var(--warn);margin-bottom:6px;">
+        ⏳ <b>${q.length} Datei${q.length>1?'en':''} in Warteschlange</b> (wird automatisch gesendet, sobald Empfang besteht):
+      </div>
+      ${q.map(it => `
+        <div class="hist-item" style="padding:7px 9px;margin-bottom:5px;">
+          <div class="hist-top">
+            <span style="color:var(--ink);font-weight:600;">📄 ${esc(it.fileName)}</span>
+            <button class="set-del" title="Aus Warteschlange entfernen" onclick="removeQueueItem('${esc(it.id)}')">🗑</button>
+          </div>
+          ${it.lastError ? `<div style="font-size:11px;color:var(--warn);margin-top:2px;">${esc(it.lastError)}</div>` : ''}
+        </div>
+      `).join('')}
+      <button class="mini-btn std" style="width:100%;margin-top:4px;" onclick="processTelegramQueue(false)">🔄 Warteschlange jetzt senden</button>
+    `;
+  }
+
+  document.getElementById('tgBody').innerHTML = `
+    <div class="rev-card" style="border-color:rgba(42,171,238,.45);margin-bottom:10px;">
+      <div class="rev-title" style="font-size:16.5px;">
+        <span>${connected ? '🟢 Verbunden' : '⚪ Einmalig einrichten (1 Min.)'}${cfg.chatTitle ? ' · ' + esc(cfg.chatTitle) : ''}</span>
+        <a href="${TG_CHANNEL_INVITE}" target="_blank" rel="noopener" style="font-size:12px;color:#8fd8ff;text-decoration:none;">Kanal öffnen ↗</a>
+      </div>
+      <div class="rev-sub" style="margin:5px 0 0;line-height:1.45;">
+        1. Bei Telegram <b>@BotFather</b> öffnen → <code>/newbot</code> senden → Token kopieren.<br>
+        2. Diesen Bot in deinen <a href="${TG_CHANNEL_INVITE}" target="_blank" rel="noopener" style="color:#8fd8ff">Gym-Kanal</a> als <b>Admin</b> hinzufügen & dort einmal <code>Start</code> posten.<br>
+        3. Token unten einfügen → <b>„🔍 Kanal erkennen“</b> klicken → fertig! <i>(Token bleibt nur lokal auf deinem Gerät.)</i>
+      </div>
+    </div>
+
+    <div class="form-group">
+      <label>Telegram Bot-Token (von @BotFather)</label>
+      <div style="display:flex;gap:6px;">
+        <input id="tgTokenIn" type="password" autocomplete="off" value="${esc(cfg.botToken)}" placeholder="z. B. 123456789:AAH..." style="flex:1;">
+        <button class="icon-btn" style="width:38px;height:38px;" title="Anzeigen / Verbergen" onclick="toggleTgTokenVis()">👁</button>
+      </div>
+    </div>
+
+    <div class="form-group">
+      <label>Kanal Chat-ID (beginnt mit -100…)</label>
+      <div style="display:flex;gap:6px;">
+        <input id="tgChatIn" type="text" value="${esc(cfg.chatId)}" placeholder="-100..." style="flex:1;">
+        <button class="mini-btn" style="flex:none;padding:0 11px;border-color:#2aabee;color:#8fd8ff;" onclick="detectTelegramChannel()">🔍 Kanal erkennen</button>
+      </div>
+      <div id="tgDetectMsg" class="hidden" style="font-size:11.5px;margin-top:5px;line-height:1.4;"></div>
+    </div>
+
+    <label class="chk-row">
+      <input type="checkbox" id="tgAutoChk" ${cfg.autoSend !== false ? 'checked' : ''}>
+      Immer automatisch beim Speichern einer Einheit als Datei an Telegram schicken
+    </label>
+
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
+      <button class="btn-primary" style="flex:1 1 100%;padding:11px;font-size:16px;background:#2aabee;color:#041824;" onclick="saveTelegramSettings(true)">
+        ✈️ Speichern & Backup jetzt an Kanal senden
+      </button>
+      <button class="mini-btn" onclick="saveTelegramSettings(false)">💾 Nur speichern</button>
+      <button class="mini-btn" onclick="copyTgCredentials()">📋 Login kopieren</button>
+      <button class="mini-btn" onclick="pasteTgCredentials()">📥 Login einfügen</button>
+    </div>
+
+    <div class="move-sec">
+      <div style="font-size:12.5px;font-weight:600;color:var(--ink);margin-bottom:5px;">📦 Warteschlange & Status</div>
+      ${queueHtml}
+    </div>
+  `;
+}
+
+function applyImportedPayload(parsed){
+  const target = (parsed && parsed.state && parsed.state.push && parsed.state.pull) ? parsed.state : parsed;
+  if(!target || !target.push || !target.pull) throw new Error('Ungültiges Format');
+  state = migrateState(target);
+  saveLocal();
+  renderView();
+}
+
 function exportBackup(){
   const data = JSON.stringify(state);
   if(navigator.clipboard){
@@ -3264,19 +3743,32 @@ function exportBackup(){
     prompt('Backup kopieren:', data);
   }
 }
+
 function importBackup(){
   const raw = prompt('Füge hier dein kopiertes JSON-Backup ein:');
   if(!raw) return;
   try{
-    const parsed = JSON.parse(raw);
-    if(!parsed.push || !parsed.pull) throw new Error('Ungültiges Format');
-    state = migrateState(parsed);
-    saveLocal();
-    renderView();
+    applyImportedPayload(JSON.parse(raw));
     showToast('Backup erfolgreich wiederhergestellt & verknüpft!');
   }catch(e){
     alert('Backup konnte nicht gelesen werden.');
   }
+}
+
+function importBackupFile(event){
+  const f = event.target.files && event.target.files[0];
+  if(!f) return;
+  const reader = new FileReader();
+  reader.onload = e => {
+    try{
+      applyImportedPayload(JSON.parse(e.target.result));
+      showToast(`✓ Datei „${f.name}“ erfolgreich wiederhergestellt!`);
+    }catch(err){
+      alert('Die gewählte JSON-Datei konnte nicht als Trainingsplan-Backup gelesen werden.');
+    }
+    event.target.value = '';
+  };
+  reader.readAsText(f);
 }
 
 /* ---- Password & Reset ---- */
@@ -3318,6 +3810,9 @@ document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () =>
 
 renderView();
 restoreTimerState();
+updateTgBadge();
+processTelegramQueue(true);
+if(navigator.storage && navigator.storage.persist){ navigator.storage.persist().catch(()=>{}); }
 </script>
 </body>
 </html>
