@@ -6,6 +6,11 @@
   directory = "netlify/functions"
 
 [[redirects]]
+  from = "/api/tg-file"
+  to = "/.netlify/functions/tg-file"
+  status = 200
+
+[[redirects]]
   from = "/netlify/*"
   to = "/404"
   status = 404

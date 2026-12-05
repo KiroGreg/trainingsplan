@@ -5,3 +5,4 @@
 *.xlsx
 .DS_Store
 .netlify/
+.vercel/
