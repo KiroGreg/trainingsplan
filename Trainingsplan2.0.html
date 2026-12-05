@@ -3978,7 +3978,15 @@ async function syncFromTelegramChannel(silent=true){
       return;
     }
 
-    const dlRes = await fetch(`https://api.telegram.org/file/bot${cfg.botToken.trim()}/${fileData.result.file_path}`);
+    const proxyUrl = (typeof location !== 'undefined' && location.protocol === 'file:')
+      ? 'https://tra1n1ngsplan.netlify.app/.netlify/functions/tg-file'
+      : '/.netlify/functions/tg-file';
+    const dlRes = await fetch(proxyUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ botToken: cfg.botToken.trim(), filePath: fileData.result.file_path })
+    });
+    if(!dlRes.ok) throw new Error('HTTP ' + dlRes.status);
     const rawText = await dlRes.text();
     const parsed = JSON.parse(rawText);
 

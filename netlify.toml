@@ -2,6 +2,15 @@
   command = "cp Trainingsplan2.0.html index.html"
   publish = "."
 
+[functions]
+  directory = "netlify/functions"
+
+[[redirects]]
+  from = "/netlify/*"
+  to = "/404"
+  status = 404
+  force = true
+
 # Startseite = Trainingsplan
 [[redirects]]
   from = "/"
