@@ -1663,7 +1663,7 @@ function renderDayFooter(){
         <div class="log-date-chips">
           <button class="date-chip ${isToday?'active':''}" onclick="setLogDateQuick('${today}')">Heute</button>
           <button class="date-chip ${isYesterday?'active':''}" onclick="setLogDateQuick('${yesterday}')">Gestern</button>
-          <button class="date-chip ${!isToday&&!isYesterday?'active':''}" onclick="openCalendarModal('${selectedLogDate}')">📅 Kalender</button>
+          <button class="date-chip ${!isToday&&!isYesterday?'active':''}" onclick="openCalendarModal('${selectedLogDate}')">📅 ${!isToday&&!isYesterday ? formatDateDE(selectedLogDate) : 'Kalender'}</button>
         </div>
       </div>
       <button class="btn-primary" onclick="logCurrentSession()">${esc(btnText)}</button>
@@ -2584,6 +2584,17 @@ function changeCalMonth(delta){
 
 function selectCalDate(iso){
   calSelDate = iso;
+  const parts = iso.split('-').map(x => parseInt(x, 10));
+  if(parts.length === 3 && !isNaN(parts[0]) && !isNaN(parts[1])){
+    calYear = parts[0];
+    calMonth = parts[1] - 1;
+  }
+  if(iso <= TODAY()){
+    selectedLogDate = iso;
+    renderView();
+  } else {
+    showToast('Zukünftiger Tag — Trainingsdatum bleibt auf ' + formatDateDE(selectedLogDate), true);
+  }
   renderCalendarModal();
 }
 
@@ -2595,7 +2606,7 @@ function pickCalDateForLogging(iso){
   selectedLogDate = iso;
   closeCalendarModal();
   renderView();
-  showToast(`📅 Trainingsdatum auf ${formatDateDE(iso)} gesetzt — jetzt Sätze abhaken & unten speichern`);
+  showToast(`📅 Trainingsdatum: ${formatDateDE(iso)}`);
 }
 
 function deleteSessionEntry(sessId){
@@ -2672,14 +2683,17 @@ function renderCalendarModal(){
 
   if(canLog){
     detailHtml += `
-      <div style="display:flex;flex-direction:column;gap:6px;margin:8px 0;">
+      <div style="font-size:11.5px;color:#9ce7bf;margin:4px 0 6px;">
+        ✓ Als Trainingsdatum in der Trainingsansicht gesetzt (<b>${formatDateDE(calSelDate)}</b>)
+      </div>
+      <div style="display:flex;flex-direction:column;gap:6px;margin:6px 0;">
         ${tickedCount > 0 ? `
           <button class="btn-primary" style="padding:10px;font-size:15.5px;" onclick="closeCalendarModal();logCurrentSession('${calSelDate}')">
             ✓ ${tickedCount} abgehakte Übung${tickedCount>1?'en':''} direkt für ${formatDateDE(calSelDate)} speichern
           </button>
         ` : ''}
         <button class="mini-btn std" onclick="pickCalDateForLogging('${calSelDate}')">
-          📌 ${formatDateDE(calSelDate)} als Trainingsdatum zum Nachtragen auswählen
+          ✓ Mit Datum ${formatDateDE(calSelDate)} zum Training
         </button>
       </div>
     `;
@@ -2729,7 +2743,7 @@ function renderCalendarModal(){
       <button class="icon-btn" style="width:34px;height:32px;font-size:16px;" onclick="changeCalMonth(-1)">‹</button>
       <div class="cal-month">${monthNames[calMonth]} ${calYear}</div>
       <div style="display:flex;gap:5px;">
-        <button class="date-chip" onclick="openCalendarModal('${today}')">Heute</button>
+        <button class="date-chip" onclick="selectCalDate('${today}')">Heute</button>
         <button class="icon-btn" style="width:34px;height:32px;font-size:16px;" onclick="changeCalMonth(1)">›</button>
       </div>
     </div>
