@@ -1,0 +1,8 @@
+*.jpeg
+*.jpg
+*.HEIC
+*.xlsx
+.DS_Store
+.netlify/
+netlify/
+netlify.toml

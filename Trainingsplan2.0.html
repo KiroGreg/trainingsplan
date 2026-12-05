@@ -4477,8 +4477,8 @@ async function syncFromTelegramChannel(silent=true){
     }
 
     const proxyUrl = (typeof location !== 'undefined' && location.protocol === 'file:')
-      ? 'https://tra1n1ngsplan.netlify.app/.netlify/functions/tg-file'
-      : '/.netlify/functions/tg-file';
+      ? 'https://trainingsplan-nine-eosin.vercel.app/api/tg-file'
+      : '/api/tg-file';
     const dlRes = await fetch(proxyUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
