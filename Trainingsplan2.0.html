@@ -3229,38 +3229,6 @@ function armBgAudioFromNow(){
   }
 }
 
-function getDynamicIslandArtwork(){
-  if(diArtworkUrl) return diArtworkUrl;
-  try{
-    if(typeof document === 'undefined' || !document.createElement) return 'icon-192.png';
-    const c = document.createElement('canvas');
-    c.width = 256; c.height = 256;
-    const g = c.getContext('2d');
-    if(!g) return 'icon-192.png';
-    g.fillStyle = '#111318';
-    g.fillRect(0, 0, 256, 256);
-    g.strokeStyle = '#ff5a3c';
-    g.lineWidth = 26;
-    g.lineCap = 'round';
-    g.lineJoin = 'round';
-    g.beginPath();
-    g.arc(128, 134, 78, -Math.PI * 0.5, Math.PI * 1.18);
-    g.stroke();
-    g.fillStyle = '#edeff3';
-    g.fillRect(104, 24, 48, 16);
-    g.fillStyle = '#ff5a3c';
-    g.beginPath();
-    g.arc(128, 134, 14, 0, Math.PI * 2);
-    g.fill();
-    g.beginPath();
-    g.moveTo(128, 134);
-    g.lineTo(168, 98);
-    g.stroke();
-    diArtworkUrl = c.toDataURL('image/png');
-    return diArtworkUrl;
-  }catch(e){ return 'icon-192.png'; }
-}
-
 function updateMediaSessionPosition(){
   try{
     if('mediaSession' in navigator && navigator.mediaSession && typeof navigator.mediaSession.setPositionState === 'function' && restTotalTime > 0){
@@ -3282,12 +3250,16 @@ function updateMediaSessionPosition(){
 function updateMediaSessionMeta(){
   try{
     if('mediaSession' in navigator && typeof MediaMetadata !== 'undefined'){
-      const art = getDynamicIslandArtwork();
+      const icon512 = (typeof location !== 'undefined' && location.href) ? new URL('icon-512.png?v=2', location.href).href : 'icon-512.png';
+      const icon192 = (typeof location !== 'undefined' && location.href) ? new URL('icon-192.png?v=2', location.href).href : 'icon-192.png';
       navigator.mediaSession.metadata = new MediaMetadata({
         title: restLabel || 'Timer läuft',
         artist: restForName || 'Sprung & Height Plan',
         album: 'Trainingsplan',
-        artwork: [{ src: art, sizes: '256x256', type: 'image/png' }]
+        artwork: [
+          { src: icon192, sizes: '192x192', type: 'image/png' },
+          { src: icon512, sizes: '512x512', type: 'image/png' }
+        ]
       });
       navigator.mediaSession.playbackState = timerPaused ? 'paused' : 'playing';
       try{
