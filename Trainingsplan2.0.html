@@ -3716,8 +3716,8 @@ function pasteTgCredentials(){
     cfg.autoSend = true;
     saveTgCfg(cfg);
     renderTelegramModal();
-    showToast('✓ Zugangsdaten übernommen!');
-    processTelegramQueue(false);
+    showToast('✓ Zugangsdaten übernommen — lade Daten vom Kanal...');
+    syncFromTelegramChannel(false).then(() => processTelegramQueue(true));
   }catch(e){
     showToast('Konnte Zugangsdaten nicht lesen', true);
   }
@@ -3931,8 +3931,18 @@ function mergeParsedBackupObject(accState, parsed, fallbackTime=0){
 
 async function syncFromTelegramChannel(silent=true){
   if(tgSyncing) return;
-  const cfg = loadTgCfg();
-  if(!cfg.botToken || !cfg.chatId) return;
+  let cfg = loadTgCfg();
+  if(!silent){
+    const tIn = document.getElementById('tgTokenIn');
+    const cIn = document.getElementById('tgChatIn');
+    if(tIn && tIn.value.trim()) cfg.botToken = tIn.value.trim();
+    if(cIn && cIn.value.trim()) cfg.chatId = cIn.value.trim();
+    if(cfg.botToken && cfg.chatId) saveTgCfg(cfg);
+  }
+  if(!cfg.botToken || !cfg.chatId){
+    if(!silent) showToast('Bitte zuerst Bot-Token & Kanal-ID eintragen.', true);
+    return;
+  }
   if(silent && cfg.autoSync === false) return;
   if(typeof navigator !== 'undefined' && navigator.onLine === false){
     if(!silent) showToast('📴 Keine Internetverbindung zum Abrufen aus Telegram.', true);
