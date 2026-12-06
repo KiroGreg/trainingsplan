@@ -332,6 +332,7 @@
   #restFill{height:100%;width:100%;background:var(--hot);border-radius:99px;transition:width .35s linear;}
   .run-actions{display:flex;gap:8px;}
   .run-btn{flex:1;background:var(--card2);border:1px solid var(--line);color:var(--ink);border-radius:12px;padding:12px 4px;font:inherit;font-weight:600;cursor:pointer;font-family:'Barlow Condensed',sans-serif;font-size:16px;}
+  .run-btn.pip-on{border-color:var(--cool);color:var(--cool);background:rgba(82,166,255,.16);}
   .run-btn.stop{background:var(--hot);color:#1a0d09;border-color:var(--hot);}
   .hidden{display:none;}
 </style>
@@ -428,10 +429,12 @@
         <button class="run-btn" onclick="adjustTime(-5)">−5s</button>
         <button class="run-btn" id="pauseBtn" onclick="toggleTimerPause()">Pause</button>
         <button class="run-btn" onclick="adjustTime(5)">+5s</button>
+        <button class="run-btn" id="pipBtn" title="Schwebendes Bild-im-Bild Fenster (PiP)" onclick="toggleTimerPiP()">⧉</button>
         <button class="run-btn" title="Tonsignal testen" onclick="playBeep(true)">🔔</button>
         <button class="run-btn stop" onclick="closeRest()">Stop</button>
       </div>
     </div>
+    <video id="pipTimerVideo" playsinline webkit-playsinline muted autoplay style="position:fixed;bottom:2px;right:2px;width:80px;height:40px;opacity:0.015;pointer-events:none;z-index:-1;"></video>
   </div>
 </div>
 
@@ -2965,6 +2968,8 @@ let phaseSchedule = [], currentPhaseIndex = 0;
 let restForName = '', restLabel = 'Satzpause';
 let sharedAudioCtx = null, bgAudioEl = null, bgAudioBlobUrl = null, bgAudioPlaying = false;
 const diEmojiCache = {};
+let pipBlobUrl = null, pipVideoReady = false, pipMode = 'none', pipBuildSeq = 0, pipEncoding = false;
+let pipSingleMaxSec = 0, pipPhaseDurs = [], pipCanvas = null, pipCtx = null, pipStream = null;
 
 function getTimerAudioMode(){
   return 'playback';
@@ -3271,10 +3276,51 @@ function getPhaseEmojiArtwork(emoji){
     if(!g) return 'icon-192.png';
     g.fillStyle = '#000000';
     g.fillRect(0, 0, 256, 256);
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    g.font = '184px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
-    g.fillText(key, 128, 136);
+
+    const sz = 320;
+    const tmp = document.createElement('canvas');
+    tmp.width = sz;
+    tmp.height = sz;
+    const tg = tmp.getContext ? tmp.getContext('2d') : null;
+    let centered = false;
+    if(tg && typeof tg.getImageData === 'function'){
+      tg.clearRect(0, 0, sz, sz);
+      tg.textAlign = 'center';
+      tg.textBaseline = 'middle';
+      tg.font = '180px -apple-system, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
+      tg.fillText(key, sz / 2, sz / 2);
+      const img = tg.getImageData(0, 0, sz, sz).data;
+      let minX = sz, minY = sz, maxX = -1, maxY = -1;
+      for(let y = 0; y < sz; y++){
+        const rowOff = y * sz * 4;
+        for(let x = 0; x < sz; x++){
+          if(img[rowOff + x * 4 + 3] > 20){
+            if(x < minX) minX = x;
+            if(x > maxX) maxX = x;
+            if(y < minY) minY = y;
+            if(y > maxY) maxY = y;
+          }
+        }
+      }
+      if(maxX >= minX && maxY >= minY){
+        const bw = maxX - minX + 1;
+        const bh = maxY - minY + 1;
+        const target = 172;
+        const scale = target / Math.max(bw, bh);
+        const dw = Math.round(bw * scale);
+        const dh = Math.round(bh * scale);
+        const dx = Math.round((256 - dw) / 2);
+        const dy = Math.round((256 - dh) / 2);
+        g.drawImage(tmp, minX, minY, bw, bh, dx, dy, dw, dh);
+        centered = true;
+      }
+    }
+    if(!centered){
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.font = '172px -apple-system, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
+      g.fillText(key, 128, 128);
+    }
     diEmojiCache[key] = c.toDataURL('image/png');
     return diEmojiCache[key];
   }catch(e){
@@ -3305,6 +3351,496 @@ function updateMediaSessionMeta(){
       updateMediaSessionPosition();
     }
   }catch(e){}
+}
+
+/* ---- Natives Bild-im-Bild (PiP) Countdown-Video für iPhone Safari & Desktop ---- */
+function drawPipFrameOnCtx(g, w, h, label, kind, remSec, totalSec, isDone){
+  g.fillStyle = '#0d0f14';
+  g.fillRect(0, 0, w, h);
+
+  if(isDone){
+    g.fillStyle = '#2fb574';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.font = '700 76px -apple-system, system-ui, sans-serif';
+    g.fillText('✓ FERTIG', w / 2, h / 2 - 8);
+    g.fillStyle = '#2fb574';
+    g.fillRect(36, 198, w - 72, 16);
+    return;
+  }
+
+  const isWork = kind === 'w';
+  const emoji = isWork ? '⚡' : '😮‍💨';
+  const cleanLbl = String(label || (isWork ? 'Satz' : 'Pause')).replace(/^(?:⚡|😮‍💨)\s*/u, '');
+  g.fillStyle = isWork ? '#ff5a3c' : '#52a6ff';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.font = '600 26px -apple-system, system-ui, sans-serif';
+  g.fillText(`${emoji} ${cleanLbl}`.slice(0, 28), w / 2, 42);
+
+  const secInt = Math.max(0, Math.ceil(remSec));
+  const m = Math.floor(secInt / 60);
+  const s = secInt % 60;
+  const timeStr = (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
+  g.fillStyle = '#ffffff';
+  g.font = '700 112px ui-rounded, -apple-system, system-ui, sans-serif';
+  g.fillText(timeStr, w / 2, 128);
+
+  const barX = 36, barY = 198, barW = w - 72, barH = 16;
+  g.fillStyle = '#20242d';
+  g.beginPath();
+  if(g.roundRect) g.roundRect(barX, barY, barW, barH, 8); else g.rect(barX, barY, barW, barH);
+  g.fill();
+
+  const pct = Math.max(0, Math.min(1, remSec / Math.max(1, totalSec)));
+  const fillW = Math.round(barW * pct);
+  if(fillW > 0){
+    g.fillStyle = isWork ? '#ff5a3c' : '#52a6ff';
+    g.beginPath();
+    if(g.roundRect) g.roundRect(barX, barY, Math.max(10, fillW), barH, 8); else g.rect(barX, barY, Math.max(10, fillW), barH);
+    g.fill();
+  }
+}
+
+function muxAvcMp4(width, height, avcCBytes, samples, fps){
+  const timescale = 1000;
+  const sampleDelta = Math.round(timescale / fps);
+  const totalVideoDur = samples.length * sampleDelta;
+
+  const audioSr = 44100;
+  const aacFrame = new Uint8Array([0x00, 0x00, 0x00, 0x07]); // Stiller AAC-LC Mono-Frame (CoreAudio-kompatibel)
+  const numAudioFrames = Math.max(1, Math.ceil((samples.length / fps) * audioSr / 1024) + 1);
+  const totalAudioSamples = numAudioFrames * 1024;
+  const totalAudioDurMs = Math.ceil((totalAudioSamples * timescale) / audioSr);
+  const movieDur = Math.max(totalVideoDur, totalAudioDurMs);
+
+  const u32 = v => [(v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255];
+  const u16 = v => [(v >>> 8) & 255, v & 255];
+  const str = s => Array.from(s).map(c => c.charCodeAt(0));
+  const zeros = n => new Array(n).fill(0);
+  const concat = arrs => {
+    let len = 0;
+    for(let i = 0; i < arrs.length; i++) len += arrs[i].length;
+    const out = new Uint8Array(len);
+    let off = 0;
+    for(let i = 0; i < arrs.length; i++){ out.set(arrs[i], off); off += arrs[i].length; }
+    return out;
+  };
+  const box = (type, ...payloads) => {
+    const body = concat(payloads.map(p => p instanceof Uint8Array ? p : new Uint8Array(p)));
+    const out = new Uint8Array(8 + body.length);
+    out.set(u32(out.length), 0);
+    out.set(str(type), 4);
+    out.set(body, 8);
+    return out;
+  };
+  const fullBox = (type, ver, flags, ...payloads) =>
+    box(type, [ver & 255, (flags >>> 16) & 255, (flags >>> 8) & 255, flags & 255], ...payloads);
+
+  const ftyp = box('ftyp', str('isom'), u32(0x200), str('isomiso2avc1mp41'));
+  const mvhd = fullBox('mvhd', 0, 0,
+    u32(0), u32(0), u32(timescale), u32(movieDur),
+    u32(0x00010000), u16(0x0100), zeros(10),
+    u32(0x00010000), zeros(12), u32(0x00010000), zeros(12), u32(0x40000000),
+    zeros(24), u32(3)
+  );
+
+  // Video-Track (Track ID 1)
+  const vTkhd = fullBox('tkhd', 0, 7,
+    u32(0), u32(0), u32(1), u32(0), u32(totalVideoDur),
+    zeros(8), u16(0), u16(0), u16(0), u16(0),
+    u32(0x00010000), zeros(12), u32(0x00010000), zeros(12), u32(0x40000000),
+    u32(width << 16), u32(height << 16)
+  );
+  const vMdhd = fullBox('mdhd', 0, 0, u32(0), u32(0), u32(timescale), u32(totalVideoDur), u16(0x55c4), u16(0));
+  const vHdlr = fullBox('hdlr', 0, 0, u32(0), str('vide'), zeros(12), str('VideoHandler\0'));
+  const vmhd = fullBox('vmhd', 0, 1, u16(0), zeros(6));
+  const vDinf = box('dinf', fullBox('dref', 0, 0, u32(1), fullBox('url ', 0, 1)));
+  const avcC = box('avcC', avcCBytes);
+  const pasp = box('pasp', u32(1), u32(1));
+  const avc1 = box('avc1',
+    zeros(6), u16(1), zeros(16),
+    u16(width), u16(height),
+    u32(0x00480000), u32(0x00480000), u32(0), u16(1),
+    zeros(32), u16(0x0018), u16(0xffff),
+    avcC, pasp
+  );
+  const vStsd = fullBox('stsd', 0, 0, u32(1), avc1);
+  const vStts = fullBox('stts', 0, 0, u32(1), u32(samples.length), u32(sampleDelta));
+  const keyIndices = [];
+  samples.forEach((s, i) => { if(s.key) keyIndices.push(...u32(i + 1)); });
+  const vStss = fullBox('stss', 0, 0, u32(samples.filter(s => s.key).length), keyIndices);
+  const vStsc = fullBox('stsc', 0, 0, u32(1), u32(1), u32(samples.length), u32(1));
+  const vSzArr = [];
+  samples.forEach(s => vSzArr.push(...u32(s.data.length)));
+  const vStsz = fullBox('stsz', 0, 0, u32(0), u32(samples.length), vSzArr);
+
+  // Stiller Audio-Track (Track ID 2) damit iOS AVPictureInPictureController das Video akzeptiert
+  const aTkhd = fullBox('tkhd', 0, 7,
+    u32(0), u32(0), u32(2), u32(0), u32(totalAudioDurMs),
+    zeros(8), u16(0), u16(0), u16(0x0100), u16(0),
+    u32(0x00010000), zeros(12), u32(0x00010000), zeros(12), u32(0x40000000),
+    u32(0), u32(0)
+  );
+  const aMdhd = fullBox('mdhd', 0, 0, u32(0), u32(0), u32(audioSr), u32(totalAudioSamples), u16(0x55c4), u16(0));
+  const aHdlr = fullBox('hdlr', 0, 0, u32(0), str('soun'), zeros(12), str('SoundHandler\0'));
+  const smhd = fullBox('smhd', 0, 0, u16(0), u16(0));
+  const aDinf = box('dinf', fullBox('dref', 0, 0, u32(1), fullBox('url ', 0, 1)));
+  const esds = fullBox('esds', 0, 0, [
+    0x03, 25, 0x00, 0x02, 0x00,
+    0x04, 17, 0x40, 0x15, 0x00, 0x00, 0x00, 0x00, 0x00, 0xfa, 0x00, 0x00, 0x00, 0xfa, 0x00,
+    0x05, 2, 0x12, 0x08,
+    0x06, 1, 0x02
+  ]);
+  const mp4a = box('mp4a', zeros(6), u16(1), zeros(8), u16(1), u16(16), u16(0), u16(0), u32(audioSr << 16), esds);
+  const aStsd = fullBox('stsd', 0, 0, u32(1), mp4a);
+  const aStts = fullBox('stts', 0, 0, u32(1), u32(numAudioFrames), u32(1024));
+  const aStsc = fullBox('stsc', 0, 0, u32(1), u32(1), u32(numAudioFrames), u32(1));
+  const aStsz = fullBox('stsz', 0, 0, u32(4), u32(numAudioFrames));
+
+  const videoPayload = concat(samples.map(s => s.data));
+  const audioPayload = new Uint8Array(numAudioFrames * 4);
+  for(let i = 0; i < numAudioFrames; i++) audioPayload.set(aacFrame, i * 4);
+
+  const makeMoov = (vOff, aOff) => {
+    const vStco = fullBox('stco', 0, 0, u32(1), u32(vOff));
+    const vTrak = box('trak', vTkhd, box('mdia', vMdhd, vHdlr, box('minf', vmhd, vDinf, box('stbl', vStsd, vStts, vStss, vStsc, vStsz, vStco))));
+    const aStco = fullBox('stco', 0, 0, u32(1), u32(aOff));
+    const aTrak = box('trak', aTkhd, box('mdia', aMdhd, aHdlr, box('minf', smhd, aDinf, box('stbl', aStsd, aStts, aStsc, aStsz, aStco))));
+    return box('moov', mvhd, vTrak, aTrak);
+  };
+
+  const moovDummy = makeMoov(0, 0);
+  const vOffset = ftyp.length + moovDummy.length + 8;
+  const aOffset = vOffset + videoPayload.length;
+  const moov = makeMoov(vOffset, aOffset);
+  const mdat = box('mdat', videoPayload, audioPayload);
+  return concat([ftyp, moov, mdat]);
+}
+
+function isPipActive(){
+  const v = document.getElementById('pipTimerVideo');
+  if(!v) return false;
+  if(typeof document !== 'undefined' && document.pictureInPictureElement === v) return true;
+  if(v.webkitPresentationMode === 'picture-in-picture') return true;
+  return false;
+}
+
+function updatePipBtnState(){
+  const btn = document.getElementById('pipBtn');
+  if(btn) btn.classList.toggle('pip-on', isPipActive());
+}
+
+function bindPipVideoEvents(v){
+  if(!v || v._pipBound || typeof v.addEventListener !== 'function') return;
+  v._pipBound = true;
+  v.addEventListener('webkitpresentationmodechanged', updatePipBtnState);
+  v.addEventListener('enterpictureinpicture', updatePipBtnState);
+  v.addEventListener('leavepictureinpicture', updatePipBtnState);
+}
+
+function expectedPipVideoTime(){
+  if(!phaseSchedule.length) return 0;
+  const now = Date.now();
+  if(pipSingleMaxSec > 0){
+    const endAt = phaseSchedule[0].endAt || now;
+    const remFloat = timerPaused ? restTimeLeft : Math.max(0, (endAt - now) / 1000);
+    return Math.max(0, Math.min(pipSingleMaxSec, pipSingleMaxSec - remFloat));
+  }
+  const idx = Math.min(currentPhaseIndex, Math.max(0, pipPhaseDurs.length - 1));
+  let offset = 0;
+  for(let j = 0; j < idx; j++) offset += (pipPhaseDurs[j] || 0);
+  const curDur = pipPhaseDurs[idx] || restTotalTime || 1;
+  const endAt = (phaseSchedule[idx] && phaseSchedule[idx].endAt) || now;
+  const remFloat = timerPaused ? restTimeLeft : Math.max(0, (endAt - now) / 1000);
+  return Math.max(0, offset + Math.max(0, Math.min(curDur, curDur - remFloat)));
+}
+
+function syncPipVideoTime(forceSeek=false){
+  if(pipMode === 'stream'){ renderPipStreamFrame(); return; }
+  if(pipMode !== 'mp4' || !pipVideoReady) return;
+  const v = document.getElementById('pipTimerVideo');
+  if(!v) return;
+  const target = expectedPipVideoTime();
+  try{
+    if(forceSeek || Math.abs((v.currentTime || 0) - target) > 0.85){
+      v.currentTime = target;
+    }
+  }catch(e){}
+}
+
+function renderPipStreamFrame(){
+  if(!pipCanvas && typeof document !== 'undefined' && document.createElement){
+    pipCanvas = document.createElement('canvas');
+    pipCanvas.width = 480;
+    pipCanvas.height = 240;
+    pipCtx = pipCanvas.getContext ? pipCanvas.getContext('2d') : null;
+  }
+  if(!pipCtx) return;
+  const curP = phaseSchedule[Math.min(currentPhaseIndex, Math.max(0, phaseSchedule.length - 1))];
+  const kind = (curP && curP.k) ? curP.k : (/pause|erholung/i.test(restLabel || '') ? 'r' : 'w');
+  drawPipFrameOnCtx(pipCtx, 480, 240, (timerPaused ? '⏸ ' : '') + (restLabel || 'Timer'), kind, restTimeLeft, restTotalTime, phaseSchedule.length === 0);
+  if(pipStream && pipStream.getVideoTracks){
+    const tr = pipStream.getVideoTracks()[0];
+    if(tr && typeof tr.requestFrame === 'function'){
+      try{ tr.requestFrame(); }catch(e){}
+    }
+  }
+}
+
+function initFallbackStreamPiP(v){
+  if(!v) return false;
+  try{
+    renderPipStreamFrame();
+    if(!pipStream && pipCanvas && typeof pipCanvas.captureStream === 'function'){
+      pipStream = pipCanvas.captureStream(15);
+      v.innerHTML = '';
+      v.removeAttribute('src');
+      v.srcObject = pipStream;
+    }
+    if(!v.srcObject) return false;
+    pipMode = 'stream';
+    pipVideoReady = true;
+    v.muted = true;
+    v.defaultMuted = true;
+    return true;
+  }catch(e){ return false; }
+}
+
+async function preparePipVideoFromSchedule(){
+  const seq = ++pipBuildSeq;
+  const v = typeof document !== 'undefined' ? document.getElementById('pipTimerVideo') : null;
+  if(!v || !phaseSchedule.length) return;
+  bindPipVideoEvents(v);
+
+  const sched = phaseSchedule.map(p => ({ n: p.n, s: Math.max(1, Math.round(p.s)), k: p.k || 'r' }));
+  const totalSecRaw = sched.reduce((acc, p) => acc + p.s, 0);
+  if(totalSecRaw > 600 || typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined'){
+    initFallbackStreamPiP(v);
+    return;
+  }
+
+  pipEncoding = true;
+  if(!isPipActive()) pipVideoReady = false;
+
+  try{
+    const codecs = ['avc1.42001f', 'avc1.42E01f', 'avc1.4d001f'];
+    const fpsOpts = [1, 2];
+    let chosenCfg = null;
+    for(const fpsTry of fpsOpts){
+      for(const codec of codecs){
+        try{
+          const cfg = { codec, width: 480, height: 240, bitrate: 280000, framerate: fpsTry, latencyMode: 'realtime', avc: { format: 'avc' } };
+          const sup = await VideoEncoder.isConfigSupported(cfg);
+          if(sup && sup.supported){ chosenCfg = cfg; break; }
+        }catch(e){}
+      }
+      if(chosenCfg) break;
+    }
+    if(seq !== pipBuildSeq){ pipEncoding = false; return; }
+    if(!chosenCfg){
+      pipEncoding = false;
+      initFallbackStreamPiP(v);
+      return;
+    }
+
+    const fps = chosenCfg.framerate || 1;
+    const w = 480, h = 240;
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const g = c.getContext('2d');
+    if(!g){ pipEncoding = false; initFallbackStreamPiP(v); return; }
+
+    const frameList = [];
+    if(sched.length === 1){
+      const baseSec = sched[0].s;
+      const maxSec = baseSec + 60;
+      pipSingleMaxSec = maxSec;
+      pipPhaseDurs = [];
+      for(let sec = maxSec; sec >= 1; sec--){
+        for(let sub = 0; sub < fps; sub++){
+          frameList.push({ label: sched[0].n, kind: sched[0].k, rem: sec, total: baseSec, done: false });
+        }
+      }
+    } else {
+      pipSingleMaxSec = 0;
+      pipPhaseDurs = sched.map(p => p.s);
+      sched.forEach(p => {
+        for(let sec = p.s; sec >= 1; sec--){
+          for(let sub = 0; sub < fps; sub++){
+            frameList.push({ label: p.n, kind: p.k, rem: sec, total: p.s, done: false });
+          }
+        }
+      });
+    }
+    frameList.push({ label: '', kind: 'r', rem: 0, total: 1, done: true });
+
+    const samples = [];
+    let avcC = null;
+    let encErr = null;
+    const enc = new VideoEncoder({
+      output(chunk, meta){
+        if(meta && meta.decoderConfig && meta.decoderConfig.description){
+          avcC = new Uint8Array(meta.decoderConfig.description);
+        }
+        const buf = new Uint8Array(chunk.byteLength);
+        chunk.copyTo(buf);
+        samples.push({ data: buf, key: chunk.type === 'key' });
+      },
+      error(e){ encErr = e; }
+    });
+    enc.configure(chosenCfg);
+
+    const stepUs = Math.round(1000000 / fps);
+    for(let i = 0; i < frameList.length; i++){
+      if(seq !== pipBuildSeq || encErr){ try{ enc.close(); }catch(e){} pipEncoding = false; return; }
+      const f = frameList[i];
+      drawPipFrameOnCtx(g, w, h, f.label, f.kind, f.rem, f.total, f.done);
+      const vf = new VideoFrame(c, { timestamp: i * stepUs, duration: stepUs });
+      enc.encode(vf, { keyFrame: true });
+      vf.close();
+      if(i > 0 && i % 25 === 0) await new Promise(r => setTimeout(r, 0));
+    }
+    await enc.flush();
+    enc.close();
+
+    if(seq !== pipBuildSeq || encErr || !avcC || !samples.length){
+      pipEncoding = false;
+      if(encErr) initFallbackStreamPiP(v);
+      return;
+    }
+
+    const mp4Bytes = muxAvcMp4(w, h, avcC, samples, fps);
+    const blob = new Blob([mp4Bytes], { type: 'video/mp4' });
+    const nextUrl = URL.createObjectURL(blob);
+
+    if(seq !== pipBuildSeq){ URL.revokeObjectURL(nextUrl); pipEncoding = false; return; }
+    if(pipStream){
+      try{ pipStream.getTracks().forEach(t => t.stop()); }catch(e){}
+      pipStream = null;
+    }
+    if(pipBlobUrl){
+      try{ URL.revokeObjectURL(pipBlobUrl); }catch(e){}
+    }
+    pipBlobUrl = nextUrl;
+
+    v.srcObject = null;
+    v.removeAttribute('src');
+    v.innerHTML = '';
+    const srcEl = document.createElement('source');
+    srcEl.type = 'video/mp4';
+    srcEl.src = nextUrl;
+    v.appendChild(srcEl);
+    v.muted = true;
+    v.defaultMuted = true;
+
+    const onReady = () => {
+      if(seq !== pipBuildSeq) return;
+      pipEncoding = false;
+      pipMode = 'mp4';
+      pipVideoReady = true;
+      updatePipBtnState();
+      syncPipVideoTime(true);
+      if(!timerPaused){
+        try{ const pr = v.play(); if(pr && pr.catch) pr.catch(()=>{}); }catch(e){}
+      }
+    };
+    v.addEventListener('loadeddata', onReady, { once: true });
+    v.load();
+  }catch(e){
+    pipEncoding = false;
+    initFallbackStreamPiP(v);
+  }
+}
+
+function toggleTimerPiP(){
+  const v = document.getElementById('pipTimerVideo');
+  if(!v) return;
+  bindPipVideoEvents(v);
+
+  if(isPipActive()){
+    exitTimerPiP();
+    return;
+  }
+  if(!pipVideoReady){
+    if(pipEncoding || !initFallbackStreamPiP(v)){
+      showToast('⏳ Uhr wird vorbereitet — gleich nochmal antippen.');
+      return;
+    }
+  }
+
+  syncPipVideoTime(true);
+  if(v.paused && !timerPaused){
+    try{ const p = v.play(); if(p && p.catch) p.catch(()=>{}); }catch(e){}
+  }
+
+  const standaloneErrMsg = (typeof window !== 'undefined' && window.navigator && window.navigator.standalone === true)
+    ? 'Auf dem iPhone erlaubt iOS Bild-im-Bild (PiP) nur direkt in Safari (nicht als Home-Screen-App).'
+    : 'Bild-im-Bild konnte nicht geöffnet werden.';
+
+  try{
+    if(typeof v.webkitSupportsPresentationMode === 'function' && v.webkitSupportsPresentationMode('picture-in-picture')){
+      v.webkitSetPresentationMode('picture-in-picture');
+      updatePipBtnState();
+      return;
+    }
+    if(typeof v.requestPictureInPicture === 'function'){
+      v.requestPictureInPicture().then(() => updatePipBtnState()).catch(() => {
+        try{
+          if(typeof v.webkitSetPresentationMode === 'function'){
+            v.webkitSetPresentationMode('picture-in-picture');
+            updatePipBtnState();
+            return;
+          }
+        }catch(e2){}
+        showToast(standaloneErrMsg, true);
+      });
+      return;
+    }
+    if(typeof v.webkitSetPresentationMode === 'function'){
+      v.webkitSetPresentationMode('picture-in-picture');
+      updatePipBtnState();
+      return;
+    }
+    showToast(standaloneErrMsg, true);
+  }catch(e){
+    showToast(standaloneErrMsg, true);
+  }
+}
+
+function exitTimerPiP(){
+  const v = document.getElementById('pipTimerVideo');
+  try{
+    if(typeof document !== 'undefined' && document.pictureInPictureElement === v){
+      document.exitPictureInPicture().catch(()=>{});
+    } else if(v && v.webkitPresentationMode === 'picture-in-picture' && typeof v.webkitSetPresentationMode === 'function'){
+      v.webkitSetPresentationMode('inline');
+    }
+  }catch(e){}
+  updatePipBtnState();
+}
+
+function cleanupPipVideo(){
+  pipBuildSeq++;
+  pipEncoding = false;
+  pipVideoReady = false;
+  pipMode = 'none';
+  pipSingleMaxSec = 0;
+  pipPhaseDurs = [];
+  exitTimerPiP();
+  const v = typeof document !== 'undefined' ? document.getElementById('pipTimerVideo') : null;
+  if(v){
+    try{ v.pause(); v.srcObject = null; v.innerHTML = ''; v.removeAttribute('src'); v.load(); }catch(e){}
+  }
+  if(pipStream){
+    try{ pipStream.getTracks().forEach(t => t.stop()); }catch(e){}
+    pipStream = null;
+  }
+  if(pipBlobUrl){
+    try{ URL.revokeObjectURL(pipBlobUrl); }catch(e){}
+    pipBlobUrl = null;
+  }
+  updatePipBtnState();
 }
 
 function startTimerWorker(){
@@ -3386,6 +3922,7 @@ function restoreTimerState(){
     document.getElementById('pauseBtn').textContent = 'Weiter';
     updateMediaSessionMeta();
     updateTimerUI();
+    preparePipVideoFromSchedule();
     return;
   }
 
@@ -3397,6 +3934,7 @@ function restoreTimerState(){
     document.getElementById('restRun').classList.remove('hidden');
     document.getElementById('rest').classList.remove('hidden');
     if(!bgAudioPlaying) armBgAudioFromNow();
+    preparePipVideoFromSchedule();
     tickTimer();
     runTimerLoop();
   } else {
@@ -3509,6 +4047,7 @@ function startPhaseSchedule(phases, forName){
   saveTimerState();
   updateTimerUI();
   runTimerLoop();
+  preparePipVideoFromSchedule();
 }
 
 function tickTimer(){
@@ -3535,6 +4074,7 @@ function tickTimer(){
       saveTimerState();
     }
     updateTimerUI();
+    syncPipVideoTime(phaseChanged);
   } else {
     // Alle Phasen abgelaufen!
     if(restInterval){ clearInterval(restInterval); restInterval = null; }
@@ -3543,6 +4083,12 @@ function tickTimer(){
     phaseSchedule = [];
     restTimeLeft = 0;
     updateTimerUI();
+    if(pipMode === 'mp4' && pipVideoReady){
+      const v = document.getElementById('pipTimerVideo');
+      if(v && v.duration){ try{ v.pause(); v.currentTime = Math.max(0, v.duration - 0.1); }catch(e){} }
+    } else if(pipMode === 'stream'){
+      renderPipStreamFrame();
+    }
     clearTimerState();
     if(navigator.vibrate) navigator.vibrate([250, 120, 250, 120, 300]);
     if(!bgAudioPlaying) playBeep(true);
@@ -3588,6 +4134,11 @@ function adjustTime(seconds){
   updateMediaSessionPosition();
   saveTimerState();
   updateTimerUI();
+  if((pipSingleMaxSec > 0 && restTimeLeft > pipSingleMaxSec) || (pipSingleMaxSec === 0 && pipPhaseDurs.length && phaseSchedule[idx].s > (pipPhaseDurs[idx] || 0))){
+    preparePipVideoFromSchedule();
+  } else {
+    syncPipVideoTime(true);
+  }
 }
 
 function updateTimerUI(){
@@ -3596,6 +4147,7 @@ function updateTimerUI(){
   document.getElementById('restTime').textContent = (m<10?'0':'') + m + ':' + (s<10?'0':'') + s;
   const pct = Math.max(0, Math.min(100, (restTimeLeft / Math.max(1, restTotalTime)) * 100));
   document.getElementById('restFill').style.width = pct + '%';
+  if(pipMode === 'stream') renderPipStreamFrame();
 }
 
 function toggleTimerPause(){
@@ -3609,6 +4161,9 @@ function toggleTimerPause(){
     if(restInterval){ clearInterval(restInterval); restInterval = null; }
     stopTimerWorker();
     stopBgAudio();
+    const pv = document.getElementById('pipTimerVideo');
+    if(pv){ try{ pv.pause(); }catch(e){} }
+    syncPipVideoTime(true);
     btn.textContent = 'Weiter';
     updateMediaSessionMeta();
     saveTimerState();
@@ -3626,6 +4181,9 @@ function toggleTimerPause(){
     saveTimerState();
     tickTimer();
     runTimerLoop();
+    syncPipVideoTime(true);
+    const pv = document.getElementById('pipTimerVideo');
+    if(pv && pipVideoReady){ try{ const pr = pv.play(); if(pr && pr.catch) pr.catch(()=>{}); }catch(e){} }
   }
 }
 
@@ -3634,6 +4192,7 @@ function closeRest(){
   if(restInterval){ clearInterval(restInterval); restInterval = null; }
   stopTimerWorker();
   stopBgAudio();
+  cleanupPipVideo();
   applyAudioSessionType('ambient');
   timerPaused = false;
   pausedAtMs = 0;
