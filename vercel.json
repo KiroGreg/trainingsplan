@@ -1,8 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "rewrites": [
-    { "source": "/", "destination": "/Trainingsplan2.0.html" },
-    { "source": "/.netlify/functions/tg-file", "destination": "/api/tg-file" }
+    { "source": "/", "destination": "/Trainingsplan2.0.html" }
   ],
   "headers": [
     {

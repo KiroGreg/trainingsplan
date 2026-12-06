@@ -4,7 +4,6 @@
 *.HEIC
 *.xlsx
 .DS_Store
-.netlify/
 .vercel/
 .vercel
 .env*
