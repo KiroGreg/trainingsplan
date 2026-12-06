@@ -356,7 +356,7 @@
       <div class="stats">
         <span class="stat">Reach <b>243</b></span>
         <span class="stat">jetzt <input id="nowReach" class="statin" value="~315–320" inputmode="text" oninput="updateMetaReach(this.value)"></span>
-        <span class="stat">Ziel <b>340–345</b></span>
+        <span class="stat">Ziel <input id="goalReach" class="statin" value="340–345" inputmode="text" oninput="updateMetaGoal(this.value)"></span>
         <span class="stat">Gew. <input id="bwInput" class="statin bw" type="number" step="0.5" min="40" max="150" inputmode="decimal" value="71.5" onchange="updateBodyWeight(this.value)"><b>kg</b></span>
         <span id="gymAgePill" class="stat click" onclick="openStandardsModal()">⏱ 6 Mon. · Anfänger</span>
       </div>
@@ -428,12 +428,10 @@
         <button class="run-btn" onclick="adjustTime(-5)">−5s</button>
         <button class="run-btn" id="pauseBtn" onclick="toggleTimerPause()">Pause</button>
         <button class="run-btn" onclick="adjustTime(5)">+5s</button>
-        <button class="run-btn" id="pipBtn" title="Schwebende Live-Uhr (über anderen Apps)" onclick="toggleTimerPiP()">⧉</button>
         <button class="run-btn" title="Tonsignal testen" onclick="playBeep(true)">🔔</button>
         <button class="run-btn stop" onclick="closeRest()">Stop</button>
       </div>
     </div>
-    <video id="pipTimerVideo" playsinline muted style="position:fixed;width:1px;height:1px;opacity:0.001;pointer-events:none;bottom:0;left:0;"></video>
   </div>
 </div>
 
@@ -1088,6 +1086,7 @@ function L(lid, extra){
 const DEFAULT_PLAN = {
   meta: {
     nowReach: '~315–320',
+    goalReach: '340–345',
     bodyWeight: 71.5,
     gymStartDate: '2026-06-04',
     bwHistory: [{ date: '2026-12-04', bw: 71.5 }]
@@ -1226,6 +1225,7 @@ function setsSig(sets){ return JSON.stringify((sets || []).map(x => [x.w, x.r, x
 function migrateState(s){
   if(!s.meta) s.meta = {};
   if(!s.meta.nowReach) s.meta.nowReach = '~315–320';
+  if(!s.meta.goalReach) s.meta.goalReach = '340–345';
   if(!s.meta.bodyWeight) s.meta.bodyWeight = 71.5;
   if(!s.meta.gymStartDate) s.meta.gymStartDate = '2026-06-04';
   if(!s.meta.bwHistory) s.meta.bwHistory = [{ date: TODAY(), bw: s.meta.bodyWeight }];
@@ -1323,6 +1323,7 @@ function loadState(){
     try {
       const prev = JSON.parse(localStorage.getItem('sprungplan_state_v18')) || JSON.parse(localStorage.getItem('sprungplan_state_v17'));
       if(prev && prev.meta && prev.meta.nowReach) s.meta.nowReach = prev.meta.nowReach;
+      if(prev && prev.meta && prev.meta.goalReach) s.meta.goalReach = prev.meta.goalReach;
     } catch(e){}
   }
   return migrateState(s);
@@ -1497,6 +1498,11 @@ function updateMetaReach(val){
   saveLocal();
 }
 
+function updateMetaGoal(val){
+  state.meta.goalReach = val;
+  saveLocal();
+}
+
 function updateBodyWeight(val, fromModal=false){
   const v = parseFloat(val);
   if(isNaN(v) || v < 35 || v > 200) return;
@@ -1605,7 +1611,10 @@ function esc(str){
 }
 
 function renderHeaderStats(){
-  document.getElementById('nowReach').value = state.meta.nowReach || '~315–320';
+  const nowEl = document.getElementById('nowReach');
+  if(nowEl && document.activeElement !== nowEl) nowEl.value = state.meta.nowReach || '~315–320';
+  const goalEl = document.getElementById('goalReach');
+  if(goalEl && document.activeElement !== goalEl) goalEl.value = state.meta.goalReach || '340–345';
   const bwEl = document.getElementById('bwInput');
   if(document.activeElement !== bwEl) bwEl.value = state.meta.bodyWeight;
   const exp = getGymExperience();
@@ -2955,7 +2964,7 @@ let restEndTime = 0, restTimeLeft = 0, restTotalTime = 0, timerPaused = false, p
 let phaseSchedule = [], currentPhaseIndex = 0;
 let restForName = '', restLabel = 'Satzpause';
 let sharedAudioCtx = null, bgAudioEl = null, bgAudioBlobUrl = null, bgAudioPlaying = false;
-let pipCanvas = null, pipCtx = null, pipStream = null, diArtworkUrl = null;
+const diEmojiCache = {};
 
 function getTimerAudioMode(){
   return 'playback';
@@ -3211,6 +3220,9 @@ function armBgAudioFromNow(){
     bgAudioEl = new Audio();
     bgAudioEl.setAttribute('playsinline', '');
     bgAudioEl.preload = 'auto';
+    bgAudioEl.addEventListener('timeupdate', () => {
+      if(phaseSchedule.length > 0 && !timerPaused) tickTimer();
+    });
   }
   if(!bgAudioEl) return;
 
@@ -3247,19 +3259,43 @@ function updateMediaSessionPosition(){
   }catch(e){}
 }
 
+function getPhaseEmojiArtwork(emoji){
+  const key = emoji || '😮‍💨';
+  if(diEmojiCache[key]) return diEmojiCache[key];
+  try{
+    if(typeof document === 'undefined' || !document.createElement) return 'icon-192.png';
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 256;
+    const g = c.getContext('2d');
+    if(!g) return 'icon-192.png';
+    g.fillStyle = '#000000';
+    g.fillRect(0, 0, 256, 256);
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.font = '184px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
+    g.fillText(key, 128, 136);
+    diEmojiCache[key] = c.toDataURL('image/png');
+    return diEmojiCache[key];
+  }catch(e){
+    return 'icon-192.png';
+  }
+}
+
 function updateMediaSessionMeta(){
   try{
     if('mediaSession' in navigator && typeof MediaMetadata !== 'undefined'){
-      const icon512 = (typeof location !== 'undefined' && location.href) ? new URL('icon-512.png?v=2', location.href).href : 'icon-512.png';
-      const icon192 = (typeof location !== 'undefined' && location.href) ? new URL('icon-192.png?v=2', location.href).href : 'icon-192.png';
+      const curPhase = phaseSchedule[Math.min(currentPhaseIndex, Math.max(0, phaseSchedule.length - 1))];
+      const phaseKind = (curPhase && curPhase.k) ? curPhase.k : (/pause|erholung/i.test(restLabel || '') ? 'r' : 'w');
+      const emoji = phaseKind === 'w' ? '⚡' : '😮‍💨';
+      const rawTitle = restLabel || (phaseKind === 'w' ? 'Satz läuft' : 'Pause');
+      const cleanTitle = String(rawTitle).replace(/^(?:⚡|😮‍💨)\s*/u, '');
+      const art = getPhaseEmojiArtwork(emoji);
       navigator.mediaSession.metadata = new MediaMetadata({
-        title: restLabel || 'Timer läuft',
+        title: `${emoji} ${cleanTitle}`,
         artist: restForName || 'Sprung & Height Plan',
         album: 'Trainingsplan',
-        artwork: [
-          { src: icon192, sizes: '192x192', type: 'image/png' },
-          { src: icon512, sizes: '512x512', type: 'image/png' }
-        ]
+        artwork: [{ src: art, sizes: '256x256', type: 'image/png' }]
       });
       navigator.mediaSession.playbackState = timerPaused ? 'paused' : 'playing';
       try{
@@ -3267,106 +3303,6 @@ function updateMediaSessionMeta(){
         navigator.mediaSession.setActionHandler('play', () => { if(timerPaused) toggleTimerPause(); });
       }catch(e){}
       updateMediaSessionPosition();
-    }
-  }catch(e){}
-}
-
-/* ---- Schwebender Live-Mini-Timer (Picture-in-Picture für iPhone / andere Apps) ---- */
-function isPipActive(){
-  const v = document.getElementById('pipTimerVideo');
-  if(!v) return false;
-  if(typeof document !== 'undefined' && document.pictureInPictureElement === v) return true;
-  if(v.webkitPresentationMode === 'picture-in-picture') return true;
-  return false;
-}
-
-function renderPipFrame(){
-  if(!pipCanvas && typeof document !== 'undefined' && document.createElement){
-    pipCanvas = document.createElement('canvas');
-    pipCanvas.width = 440;
-    pipCanvas.height = 190;
-    pipCtx = pipCanvas.getContext ? pipCanvas.getContext('2d') : null;
-  }
-  if(!pipCtx) return;
-  const g = pipCtx, w = pipCanvas.width, h = pipCanvas.height;
-  g.fillStyle = '#111318';
-  g.fillRect(0, 0, w, h);
-
-  const m = Math.floor(restTimeLeft / 60);
-  const s = restTimeLeft % 60;
-  const timeStr = (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
-  const isSprint = /sprint/i.test(restLabel || '');
-
-  // Titel oben
-  g.fillStyle = isSprint ? '#ff5a3c' : '#8b94a3';
-  g.font = '600 22px system-ui, -apple-system, sans-serif';
-  g.textAlign = 'center';
-  const topTxt = (timerPaused ? '⏸ PAUSE · ' : '') + (restLabel || 'Timer');
-  g.fillText(topTxt.slice(0, 32), w / 2, 34);
-
-  // Große Live-Sekundenuhr in der Mitte
-  g.fillStyle = '#edeff3';
-  g.font = '700 92px ui-rounded, system-ui, -apple-system, sans-serif';
-  g.fillText(timeStr, w / 2, 128);
-
-  // Fortschrittsbalken unten
-  const barX = 30, barY = 154, barW = w - 60, barH = 14;
-  g.fillStyle = '#20242d';
-  g.beginPath();
-  if(g.roundRect) g.roundRect(barX, barY, barW, barH, 7); else g.rect(barX, barY, barW, barH);
-  g.fill();
-
-  const pct = Math.max(0, Math.min(1, restTimeLeft / Math.max(1, restTotalTime)));
-  g.fillStyle = isSprint ? '#ff5a3c' : '#52a6ff';
-  g.beginPath();
-  if(g.roundRect) g.roundRect(barX, barY, Math.max(8, barW * pct), barH, 7); else g.rect(barX, barY, Math.max(8, barW * pct), barH);
-  g.fill();
-
-  if(pipStream && pipStream.getVideoTracks){
-    const tr = pipStream.getVideoTracks()[0];
-    if(tr && typeof tr.requestFrame === 'function'){
-      try { tr.requestFrame(); } catch(e){}
-    }
-  }
-}
-
-async function toggleTimerPiP(){
-  const v = document.getElementById('pipTimerVideo');
-  if(!v) return;
-  try{
-    if(isPipActive()){
-      await exitTimerPiP();
-      return;
-    }
-    renderPipFrame();
-    if(!pipStream && pipCanvas && typeof pipCanvas.captureStream === 'function'){
-      pipStream = pipCanvas.captureStream(10);
-      v.srcObject = pipStream;
-    }
-    if(!v.srcObject){
-      showToast('Schwebendes Fenster wird von diesem Browser nicht unterstützt.', true);
-      return;
-    }
-    await v.play();
-    if(typeof v.requestPictureInPicture === 'function'){
-      await v.requestPictureInPicture();
-    } else if(v.webkitSupportsPresentationMode && v.webkitSupportsPresentationMode('picture-in-picture')){
-      v.webkitSetPresentationMode('picture-in-picture');
-    } else {
-      showToast('Bild-im-Bild auf diesem Gerät nicht verfügbar.', true);
-    }
-  }catch(e){
-    showToast('Schwebende Uhr konnte nicht geöffnet werden.', true);
-  }
-}
-
-async function exitTimerPiP(){
-  const v = document.getElementById('pipTimerVideo');
-  try{
-    if(typeof document !== 'undefined' && document.pictureInPictureElement === v){
-      await document.exitPictureInPicture();
-    } else if(v && v.webkitPresentationMode === 'picture-in-picture'){
-      v.webkitSetPresentationMode('inline');
     }
   }catch(e){}
 }
@@ -3423,10 +3359,13 @@ function restoreTimerState(){
 
   // Abwärtskompatibilität falls noch ein altes Timer-Objekt gespeichert war
   if(Array.isArray(saved.phaseSchedule) && saved.phaseSchedule.length){
-    phaseSchedule = saved.phaseSchedule;
+    phaseSchedule = saved.phaseSchedule.map(p => Object.assign({}, p, {
+      k: p.k || (/pause|erholung/i.test(p.n || '') ? 'r' : 'w')
+    }));
   } else if(saved.endTime){
     const dur = Math.max(1, saved.totalTime || 60);
-    phaseSchedule = [{ n: saved.label || 'Satzpause', s: dur, startAt: saved.endTime - dur * 1000, endAt: saved.endTime }];
+    const lbl = saved.label || 'Satzpause';
+    phaseSchedule = [{ n: lbl, s: dur, k: /pause|erholung/i.test(lbl) ? 'r' : 'w', startAt: saved.endTime - dur * 1000, endAt: saved.endTime }];
   } else {
     clearTimerState();
     return;
@@ -3445,6 +3384,7 @@ function restoreTimerState(){
     document.getElementById('rest').classList.remove('hidden');
     document.getElementById('restSub').textContent = restLabel;
     document.getElementById('pauseBtn').textContent = 'Weiter';
+    updateMediaSessionMeta();
     updateTimerUI();
     return;
   }
@@ -3507,7 +3447,7 @@ function openRestChooser(name, restOpts){
   document.getElementById('restChooser').classList.remove('hidden');
   document.getElementById('restRun').classList.add('hidden');
   document.getElementById('rest').classList.remove('hidden');
-  if(restOpts.length === 1) startCountDown(restOpts[0], 'Timer');
+  if(restOpts.length === 1) startCountDown(restOpts[0], 'Satzpause');
 }
 
 function toggleCustomInput(){
@@ -3548,7 +3488,8 @@ function startPhaseSchedule(phases, forName){
   let cursor = Date.now();
   phaseSchedule = (phases || []).map(p => {
     const dur = Math.max(1, parseInt(p.s, 10) || 1);
-    const entry = { n: p.n || 'Timer', s: dur, startAt: cursor, endAt: cursor + dur * 1000 };
+    const kind = p.k || (/pause|erholung/i.test(p.n || '') ? 'r' : 'w');
+    const entry = { n: p.n || 'Timer', s: dur, k: kind, startAt: cursor, endAt: cursor + dur * 1000 };
     cursor = entry.endAt;
     return entry;
   });
@@ -3579,19 +3520,20 @@ function tickTimer(){
   }
 
   if(activeIdx >= 0){
-    if(activeIdx !== currentPhaseIndex){
-      currentPhaseIndex = activeIdx;
-      if(navigator.vibrate) navigator.vibrate([220, 100, 220]);
-      if(!bgAudioPlaying) playBeep(false); // Fallback falls Browser WAV-Autoplay nach Reload blockiert hatte
-      updateMediaSessionMeta();
-      saveTimerState();
-    }
     const p = phaseSchedule[activeIdx];
+    const phaseChanged = (activeIdx !== currentPhaseIndex);
+    currentPhaseIndex = activeIdx;
     restLabel = p.n;
     restTotalTime = Math.max(1, p.s);
     restEndTime = p.endAt;
     restTimeLeft = Math.max(1, Math.ceil((p.endAt - now) / 1000));
     document.getElementById('restSub').textContent = restLabel;
+    if(phaseChanged){
+      if(navigator.vibrate) navigator.vibrate([220, 100, 220]);
+      if(!bgAudioPlaying) playBeep(false); // Fallback falls Browser WAV-Autoplay nach Reload blockiert hatte
+      updateMediaSessionMeta();
+      saveTimerState();
+    }
     updateTimerUI();
   } else {
     // Alle Phasen abgelaufen!
@@ -3654,7 +3596,6 @@ function updateTimerUI(){
   document.getElementById('restTime').textContent = (m<10?'0':'') + m + ':' + (s<10?'0':'') + s;
   const pct = Math.max(0, Math.min(100, (restTimeLeft / Math.max(1, restTotalTime)) * 100));
   document.getElementById('restFill').style.width = pct + '%';
-  if(pipStream || isPipActive()) renderPipFrame();
 }
 
 function toggleTimerPause(){
@@ -3693,7 +3634,6 @@ function closeRest(){
   if(restInterval){ clearInterval(restInterval); restInterval = null; }
   stopTimerWorker();
   stopBgAudio();
-  exitTimerPiP();
   applyAudioSessionType('ambient');
   timerPaused = false;
   pausedAtMs = 0;
