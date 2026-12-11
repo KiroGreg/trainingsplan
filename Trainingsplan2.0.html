@@ -436,11 +436,11 @@
         <button class="run-btn" id="pauseBtn" onclick="toggleTimerPause()">Pause</button>
         <button class="run-btn" onclick="adjustTime(5)">+5s</button>
         <button class="run-btn" id="pipBtn" title="Schwebendes Bild-im-Bild Fenster (PiP) ein/aus" onclick="toggleTimerPiP()">⧉</button>
-        <button class="run-btn" title="Tonsignal testen" onclick="playBeep(true)">🔔</button>
+        <button class="run-btn" title="Tonsignal testen" onclick="playBeep(true, true)">🔔</button>
         <button class="run-btn stop" onclick="closeRest()">Stop</button>
       </div>
     </div>
-    <video id="pipTimerVideo" playsinline webkit-playsinline muted autopictureinpicture style="position:fixed;bottom:2px;right:2px;width:80px;height:40px;opacity:0.015;pointer-events:none;z-index:-1;"></video>
+    <video id="pipTimerVideo" src="pip-master.mp4?v=1" preload="auto" playsinline webkit-playsinline muted autopictureinpicture style="position:fixed;bottom:2px;right:2px;width:80px;height:40px;opacity:0.015;pointer-events:none;z-index:-1;"></video>
   </div>
 </div>
 
@@ -2995,8 +2995,10 @@ let restEndTime = 0, restTimeLeft = 0, restTotalTime = 0, timerPaused = false, p
 let phaseSchedule = [], currentPhaseIndex = 0;
 let restForName = '', restLabel = 'Satzpause';
 let sharedAudioCtx = null, keepAliveNodes = null, scheduledChimeNodes = [], scheduledWallAnchor = null;
-let pipBlobUrl = null, pipVideoReady = false, pipMode = 'none', pipEncoding = false, pipMasterPromise = null;
+let pipBlobUrl = null, pipMasterBlob = null, pipMasterBytes = null, pipStaticReloadTries = 0;
+let pipVideoReady = false, pipMode = 'none', pipEncoding = false, pipMasterPromise = null;
 let pipCanvas = null, pipCtx = null, pipStream = null;
+let lastAudioResyncTryMs = 0, fgAudioRetryTimers = [];
 
 // Master-MP4 Zeitachsen (in Sekunden): 1x beim Start erzeugt, sofort ohne Ladezeit für Auto-PiP bereit!
 // Segment A (Pause bis 240s): t = 0..240, danach 120s "✓ ZEIT UM!" Haltebild (240..360)
@@ -3181,7 +3183,20 @@ function recreateAudioContext(){
   return sharedAudioCtx;
 }
 
-function ensureAudioUnlocked(){
+function unlockAudioWithSilentBuffer(ctx){
+  if(!ctx) return;
+  try{
+    if(typeof ctx.createBuffer === 'function' && typeof ctx.createBufferSource === 'function'){
+      const buf = ctx.createBuffer(1, 1, 22050);
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(ctx.destination);
+      src.start(0);
+    }
+  }catch(e){}
+}
+
+function ensureAudioUnlocked(fromUserGesture=false){
   try{
     applyAudioSessionType('ambient');
     const AC = window.AudioContext || window.webkitAudioContext;
@@ -3190,16 +3205,23 @@ function ensureAudioUnlocked(){
       sharedAudioCtx = new AC();
       bindAudioCtxEvents(sharedAudioCtx);
     }
-    // Wichtig für iOS Safari: Nach App-Wechsel steht state auf 'interrupted' (nicht nur 'suspended')!
+    if(fromUserGesture){
+      unlockAudioWithSilentBuffer(sharedAudioCtx);
+    }
+    // Wichtig für Chrome auf iPhone (CriOS / WKWebView) & Safari:
+    // Nach App-Wechsel steht state auf 'interrupted'. Niemals außerhalb einer Tap-Geste den entsperrten Kontext schließen!
     if(sharedAudioCtx.state !== 'running'){
       const ctxRef = sharedAudioCtx;
       const p = ctxRef.resume();
       if(p && typeof p.catch === 'function'){
         p.catch(() => {
-          if(sharedAudioCtx === ctxRef){
+          if(fromUserGesture && sharedAudioCtx === ctxRef){
             try{
               const fresh = recreateAudioContext();
-              if(fresh && fresh.state !== 'running') fresh.resume().catch(()=>{});
+              if(fresh){
+                unlockAudioWithSilentBuffer(fresh);
+                if(fresh.state !== 'running') fresh.resume().catch(()=>{});
+              }
             }catch(e2){}
           }
         });
@@ -3209,12 +3231,19 @@ function ensureAudioUnlocked(){
   }catch(e){ return null; }
 }
 
-document.addEventListener('pointerdown', () => {
+function handleUserGestureAudioAndPip(){
   ensureMasterPipMp4();
-  if(phaseSchedule.length > 0 && !timerPaused && sharedAudioCtx && sharedAudioCtx.state !== 'running'){
-    armWebAudioChimesFromNow();
+  if(phaseSchedule.length > 0 && !timerPaused){
+    if(!sharedAudioCtx || sharedAudioCtx.state !== 'running' || !isAudioClockInSync()){
+      armWebAudioChimesFromNow(true);
+    }
   }
-}, { passive: true });
+}
+
+document.addEventListener('pointerdown', () => { ensureMasterPipMp4(); }, { passive: true });
+['touchend', 'click', 'pointerup', 'keydown'].forEach(evtName => {
+  document.addEventListener(evtName, handleUserGestureAudioAndPip, { passive: true });
+});
 
 /* Deutliche Tonmuster:
    - Phasenwechsel (z. B. Sprint → Pause): 3 kräftige Signaltöne über ~0.92s
@@ -3254,21 +3283,22 @@ function scheduleChimeOnCtx(ctx, baseCtxTime, isFinal, recordNodes=false){
   });
 }
 
-async function playBeep(isFinal=false){
+async function playBeep(isFinal=false, fromUserGesture=false){
   try{
-    let ctx = ensureAudioUnlocked();
+    let ctx = ensureAudioUnlocked(fromUserGesture);
     if(!ctx) return;
     if(ctx.state !== 'running'){
       try { await ctx.resume(); } catch(e){}
     }
     ctx = sharedAudioCtx || ctx;
-    if(ctx.state !== 'running'){
+    if(ctx.state !== 'running' && fromUserGesture){
       ctx = recreateAudioContext();
+      unlockAudioWithSilentBuffer(ctx);
     }
     if(ctx && ctx.state !== 'running'){
       try { await ctx.resume(); } catch(e2){}
     }
-    if(!ctx) return;
+    if(!ctx || ctx.state !== 'running') return;
     scheduleChimeOnCtx(ctx, ctx.currentTime + 0.03, isFinal, false);
   }catch(e){}
 }
@@ -3294,20 +3324,24 @@ function isAudioClockInSync(){
 
 /* Plant alle kommenden Phasen- & End-Signaltöne direkt auf der Web-Audio-Uhr im 'ambient' Modus:
    Kein <audio>-Element und keine MediaSession-Übernahme → Spotify / Apple Music stoppt NIEMALS! */
-function armWebAudioChimesFromNow(){
+function armWebAudioChimesFromNow(fromUserGesture=false){
   clearScheduledChimes();
   if(timerPaused || !phaseSchedule.length) return;
-  const ctx = ensureAudioUnlocked();
+  const ctx = ensureAudioUnlocked(fromUserGesture);
   if(!ctx) return;
   if(ctx.state !== 'running'){
     ctx.resume().then(() => {
-      if(!timerPaused && phaseSchedule.length && !scheduledWallAnchor) armWebAudioChimesFromNow();
+      if(!timerPaused && phaseSchedule.length && !scheduledWallAnchor) armWebAudioChimesFromNow(false);
     }).catch(() => {
+      if(!fromUserGesture) return;
       try{
         const fresh = recreateAudioContext();
-        if(fresh) fresh.resume().then(() => {
-          if(!timerPaused && phaseSchedule.length && !scheduledWallAnchor) armWebAudioChimesFromNow();
-        }).catch(()=>{});
+        if(fresh){
+          unlockAudioWithSilentBuffer(fresh);
+          fresh.resume().then(() => {
+            if(!timerPaused && phaseSchedule.length && !scheduledWallAnchor) armWebAudioChimesFromNow(false);
+          }).catch(()=>{});
+        }
       }catch(e2){}
     });
     return;
@@ -3493,12 +3527,51 @@ function updatePipBtnState(){
   renderAutoPipBtn();
 }
 
+function isIosWebKitEnv(){
+  if(typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  if(/iPhone|iPad|iPod|CriOS|FxiOS|EdgiOS/i.test(ua)) return true;
+  if(navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) return true;
+  return false;
+}
+
+function onMasterPipVideoLoaded(v){
+  if(!v || v.error || pipMode === 'stream') return;
+  pipEncoding = false;
+  pipMode = 'mp4';
+  pipVideoReady = true;
+  updatePipBtnState();
+  if(phaseSchedule.length > 0){
+    syncPipVideoTime(true);
+    if(!timerPaused && (isPipActive() || isAutoPipEnabled())){
+      try{ const pr = v.play(); if(pr && pr.catch) pr.catch(()=>{}); }catch(e){}
+    }
+  }
+}
+
 function bindPipVideoEvents(v){
   if(!v || v._pipBound || typeof v.addEventListener !== 'function') return;
   v._pipBound = true;
   v.addEventListener('webkitpresentationmodechanged', updatePipBtnState);
   v.addEventListener('enterpictureinpicture', updatePipBtnState);
   v.addEventListener('leavepictureinpicture', updatePipBtnState);
+  v.addEventListener('loadedmetadata', () => onMasterPipVideoLoaded(v));
+  v.addEventListener('loadeddata', () => onMasterPipVideoLoaded(v));
+  v.addEventListener('error', () => {
+    if(pipEncoding || pipMode === 'stream') return;
+    if(pipStaticReloadTries < 1 && typeof location !== 'undefined' && /^https?:/i.test(location.protocol || '')){
+      pipStaticReloadTries++;
+      pipVideoReady = false;
+      try{
+        v.src = 'pip-master.mp4?v=1&r=' + Date.now();
+        v.load();
+        return;
+      }catch(e){}
+    }
+    pipVideoReady = false;
+    pipMasterPromise = null;
+    encodeMasterPipMp4Fallback(v);
+  });
   try{
     if('mediaSession' in navigator && navigator.mediaSession && typeof navigator.mediaSession.setActionHandler === 'function'){
       navigator.mediaSession.setActionHandler('enterpictureinpicture', () => {
@@ -3590,17 +3663,58 @@ function initFallbackStreamPiP(v){
   }catch(e){ return false; }
 }
 
-/* Erzeugt 1x beim Seitenstart im Hintergrund das Master-Countdown-MP4 (Pause 04:00, Satz 02:30, Sprint+Pause Kombi):
-   Dadurch ist das Video bereits geladen (readyState 4), wenn der Nutzer auf einen Timer-Button tippt → Auto-PiP öffnet sofort im selben Tipp! */
+/* Lädt primär das statische 410-KB Master-MP4 (pip-master.mp4, HTTP 206 Byte-Range fähig für Chrome auf iPhone/CriOS & Desktop Chrome)
+   und fällt nur offline / ohne Datei automatisch auf WebCodecs (mit starker Blob-Referenz) oder Canvas-Stream zurück. */
 function ensureMasterPipMp4(){
-  if(pipVideoReady || pipMasterPromise) return pipMasterPromise;
   const v = typeof document !== 'undefined' ? document.getElementById('pipTimerVideo') : null;
   if(!v) return null;
   bindPipVideoEvents(v);
   renderAutoPipBtn();
 
+  if(pipVideoReady) return pipMasterPromise || Promise.resolve();
+
+  const curAttrSrc = (typeof v.getAttribute === 'function' && v.getAttribute('src')) || v.currentSrc || v.src || '';
+  if(curAttrSrc && !v.error){
+    if((v.readyState || 0) >= 1){
+      onMasterPipVideoLoaded(v);
+      return Promise.resolve();
+    }
+    if(pipMasterPromise) return pipMasterPromise;
+    pipMasterPromise = new Promise(resolve => {
+      let settled = false;
+      const finish = () => {
+        if(settled) return;
+        settled = true;
+        onMasterPipVideoLoaded(v);
+        resolve();
+      };
+      const fallback = () => {
+        if(settled) return;
+        settled = true;
+        pipMasterPromise = null;
+        Promise.resolve(encodeMasterPipMp4Fallback(v)).then(resolve, resolve);
+      };
+      v.addEventListener('loadedmetadata', finish, { once: true });
+      v.addEventListener('loadeddata', finish, { once: true });
+      v.addEventListener('error', fallback, { once: true });
+      setTimeout(() => {
+        if(!settled && (v.readyState || 0) >= 1 && !v.error) finish();
+        else if(!settled && !pipVideoReady) fallback();
+      }, 2200);
+      try{ if((v.networkState || 0) === 0) v.load(); }catch(e){}
+    });
+    return pipMasterPromise;
+  }
+
+  return encodeMasterPipMp4Fallback(v);
+}
+
+function encodeMasterPipMp4Fallback(v){
+  if(pipVideoReady || pipEncoding) return pipMasterPromise;
+  if(!v) return null;
+
   if(typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined'){
-    initFallbackStreamPiP(v);
+    if(!isIosWebKitEnv()) initFallbackStreamPiP(v);
     return null;
   }
 
@@ -3622,29 +3736,26 @@ function ensureMasterPipMp4(){
       }
       if(!chosenCfg){
         pipEncoding = false;
-        initFallbackStreamPiP(v);
+        if(!isIosWebKitEnv()) initFallbackStreamPiP(v);
         return;
       }
 
       const c = document.createElement('canvas');
       c.width = w; c.height = h;
       const g = c.getContext('2d');
-      if(!g){ pipEncoding = false; initFallbackStreamPiP(v); return; }
+      if(!g){ pipEncoding = false; if(!isIosWebKitEnv()) initFallbackStreamPiP(v); return; }
 
       const frameSpecs = [];
-      // Segment A: Pause 240s -> 1s + 120s Haltebild
       for(let sec = PIP_REST_END; sec >= 1; sec--){
         frameSpecs.push({ label: 'PAUSE', kind: 'r', rem: sec, total: 0, done: false, durMs: 1000 });
       }
       frameSpecs.push({ label: '', kind: 'r', rem: 0, total: 0, done: true, durMs: 120000 });
 
-      // Segment B: Satz 150s -> 1s + 120s Haltebild
       for(let sec = PIP_WORK_MAX; sec >= 1; sec--){
         frameSpecs.push({ label: 'SATZ', kind: 'w', rem: sec, total: 0, done: false, durMs: 1000 });
       }
       frameSpecs.push({ label: '', kind: 'w', rem: 0, total: 0, done: true, durMs: 120000 });
 
-      // Segment C: Kombi 60s Satz -> 60s Pause (Sprint / Iso-Squat läuft auch im Hintergrund nahtlos durch!) + 120s Haltebild
       for(let sec = 60; sec >= 1; sec--){
         frameSpecs.push({ label: 'SATZ / SPRINT', kind: 'w', rem: sec, total: 0, done: false, durMs: 1000 });
       }
@@ -3673,7 +3784,7 @@ function ensureMasterPipMp4(){
 
       let tsUs = 0;
       for(let i = 0; i < frameSpecs.length; i++){
-        if(encErr){ try{ enc.close(); }catch(e){} pipEncoding = false; initFallbackStreamPiP(v); return; }
+        if(encErr){ try{ enc.close(); }catch(e){} pipEncoding = false; if(!isIosWebKitEnv()) initFallbackStreamPiP(v); return; }
         const f = frameSpecs[i];
         drawPipFrameOnCtx(g, w, h, f.label, f.kind, f.rem, f.total, f.done);
         const durUs = f.durMs * 1000;
@@ -3689,58 +3800,47 @@ function ensureMasterPipMp4(){
 
       if(encErr || !avcC || !samples.length){
         pipEncoding = false;
-        initFallbackStreamPiP(v);
+        if(!isIosWebKitEnv()) initFallbackStreamPiP(v);
         return;
       }
 
       const mp4Bytes = muxAvcMp4(w, h, avcC, samples, 1);
       const blob = new Blob([mp4Bytes], { type: 'video/mp4' });
+      // Starke globale Referenzen behalten, damit WKWebView (Chrome auf iOS / CriOS) den Blob nie per GC verwirft!
+      pipMasterBytes = mp4Bytes;
+      pipMasterBlob = blob;
       const nextUrl = URL.createObjectURL(blob);
       if(pipBlobUrl){ try{ URL.revokeObjectURL(pipBlobUrl); }catch(e){} }
       pipBlobUrl = nextUrl;
 
       v.srcObject = null;
-      v.removeAttribute('src');
       v.innerHTML = '';
-      const srcEl = document.createElement('source');
-      srcEl.type = 'video/mp4';
-      srcEl.src = nextUrl;
-      v.appendChild(srcEl);
+      v.src = nextUrl;
       v.muted = true;
       v.defaultMuted = true;
 
       await new Promise(resolve => {
         const done = () => {
-          pipEncoding = false;
-          pipMode = 'mp4';
-          pipVideoReady = true;
-          updatePipBtnState();
-          if(phaseSchedule.length > 0){
-            syncPipVideoTime(true);
-            if(!timerPaused && (isPipActive() || isAutoPipEnabled())){
-              try{ const pr = v.play(); if(pr && pr.catch) pr.catch(()=>{}); }catch(e){}
-            }
-          }
+          onMasterPipVideoLoaded(v);
           resolve();
         };
         v.addEventListener('loadeddata', done, { once: true });
-        v.addEventListener('error', () => { pipEncoding = false; initFallbackStreamPiP(v); resolve(); }, { once: true });
+        v.addEventListener('error', () => { pipEncoding = false; if(!isIosWebKitEnv()) initFallbackStreamPiP(v); resolve(); }, { once: true });
         v.load();
       });
     }catch(e){
       pipEncoding = false;
-      initFallbackStreamPiP(v);
+      if(!isIosWebKitEnv()) initFallbackStreamPiP(v);
     }
   })();
   return pipMasterPromise;
 }
 
 function shouldImmediateAutoOpenPipOnStart(v){
-  // Auf iPhone/iPad/Safari gibt es kein Tab-Leave-AutoPiP ohne Finger-Tipp → direkt synchron beim Timer-Start öffnen!
-  if(!v) return false;
-  if(typeof v.webkitSupportsPresentationMode === 'function') return true;
-  if(typeof navigator !== 'undefined' && /iPhone|iPad|iPod|Android/i.test(navigator.userAgent || '')) return true;
-  return false;
+  // Sowohl in Chrome auf dem iPhone (CriOS) als auch in Desktop-/Android-Chrome blockiert der Browser
+  // automatisches Tab-Leave-PiP bei stummen/tonspurlosen (-an) Videos (und nur -an hält Spotify am Laufen!).
+  // Darum öffnet Auto-PiP in allen Browsern zuverlässig synchron direkt im Timer-Start-Klick/Tipp!
+  return !!v;
 }
 
 function openPipNow(silentFail=false){
@@ -3749,10 +3849,14 @@ function openPipNow(silentFail=false){
   bindPipVideoEvents(v);
   if(isPipActive()) return true;
 
+  if(!pipVideoReady && (v.readyState || 0) >= 1 && !v.error){
+    onMasterPipVideoLoaded(v);
+  }
+
   if(!pipVideoReady){
     ensureMasterPipMp4();
-    if(pipEncoding || !initFallbackStreamPiP(v)){
-      if(!silentFail) showToast('⏳ Schwebende Uhr ist in 1 Sek. bereit — gleich nochmal antippen.');
+    if(isIosWebKitEnv() || pipEncoding || !initFallbackStreamPiP(v)){
+      if(!silentFail) showToast('⏳ Schwebende Uhr wird geladen — gleich nochmal antippen.');
       return false;
     }
   }
@@ -3762,38 +3866,57 @@ function openPipNow(silentFail=false){
     try{ const p = v.play(); if(p && p.catch) p.catch(()=>{}); }catch(e){}
   }
 
-  const standaloneErrMsg = (typeof window !== 'undefined' && window.navigator && window.navigator.standalone === true)
-    ? 'Auf dem iPhone erlaubt iOS Bild-im-Bild (PiP) nur direkt in Safari (nicht als Home-Screen-App).'
-    : 'Bild-im-Bild konnte nicht geöffnet werden.';
+  const isStandalone = (typeof window !== 'undefined' && window.navigator && window.navigator.standalone === true);
+  const errMsg = isStandalone
+    ? 'Im iOS Home-Screen-Modus ist Bild-im-Bild gesperrt — bitte direkt in Chrome öffnen.'
+    : (isIosWebKitEnv()
+      ? 'Bild-im-Bild konnte nicht geöffnet werden (prüfe iPhone Einstellungen → Allgemein → Bild-in-Bild).'
+      : 'Bild-im-Bild konnte in Chrome nicht geöffnet werden.');
 
-  try{
-    if(typeof v.webkitSupportsPresentationMode === 'function' && v.webkitSupportsPresentationMode('picture-in-picture')){
-      v.webkitSetPresentationMode('picture-in-picture');
-      updatePipBtnState();
-      return true;
-    }
-    if(typeof v.requestPictureInPicture === 'function'){
-      v.requestPictureInPicture().then(() => updatePipBtnState()).catch(() => {
-        try{
-          if(typeof v.webkitSetPresentationMode === 'function'){
-            v.webkitSetPresentationMode('picture-in-picture');
-            updatePipBtnState();
-            return;
-          }
-        }catch(e2){}
-        if(!silentFail) showToast(standaloneErrMsg, true);
-      });
-      return true;
-    }
-    if(typeof v.webkitSetPresentationMode === 'function'){
-      v.webkitSetPresentationMode('picture-in-picture');
-      updatePipBtnState();
-      return true;
-    }
-    if(!silentFail) showToast(standaloneErrMsg, true);
-  }catch(e){
-    if(!silentFail) showToast(standaloneErrMsg, true);
+  let webkitTried = false;
+  if(typeof v.webkitSupportsPresentationMode === 'function' && typeof v.webkitSetPresentationMode === 'function'){
+    try{
+      if(v.webkitSupportsPresentationMode('picture-in-picture')){
+        webkitTried = true;
+        v.webkitSetPresentationMode('picture-in-picture');
+        if(isPipActive()){
+          updatePipBtnState();
+          return true;
+        }
+      }
+    }catch(e){}
   }
+
+  if(typeof v.requestPictureInPicture === 'function'){
+    try{
+      const req = v.requestPictureInPicture();
+      if(req && typeof req.then === 'function'){
+        req.then(() => updatePipBtnState()).catch(() => {
+          try{
+            if(typeof v.webkitSetPresentationMode === 'function' && !isPipActive()){
+              v.webkitSetPresentationMode('picture-in-picture');
+              updatePipBtnState();
+              if(isPipActive()) return;
+            }
+          }catch(e2){}
+          if(!isPipActive() && !silentFail) showToast(errMsg, true);
+        });
+      } else {
+        updatePipBtnState();
+      }
+      return true;
+    }catch(e){}
+  }
+
+  if(!webkitTried && typeof v.webkitSetPresentationMode === 'function'){
+    try{
+      v.webkitSetPresentationMode('picture-in-picture');
+      updatePipBtnState();
+      return true;
+    }catch(e){}
+  }
+
+  if(!silentFail) showToast(errMsg, true);
   return false;
 }
 
@@ -3932,14 +4055,27 @@ function restoreTimerState(){
   }
 }
 
+function recoverForegroundAudioAndTimer(){
+  fgAudioRetryTimers.forEach(t => clearTimeout(t));
+  fgAudioRetryTimers = [];
+  if(phaseSchedule.length > 0 || localStorage.getItem(TIMER_STORAGE_KEY)){
+    tickTimer();
+    const attemptResume = () => {
+      if(phaseSchedule.length > 0 && !timerPaused && !isAudioClockInSync()){
+        armWebAudioChimesFromNow(false);
+      }
+    };
+    attemptResume();
+    // Auf iPhone Chrome (CriOS): iOS gibt mediaserverd beim App-Wechsel oft erst 150–600ms nach visibilitychange frei!
+    [180, 550, 1200].forEach(ms => {
+      fgAudioRetryTimers.push(setTimeout(attemptResume, ms));
+    });
+  }
+}
+
 document.addEventListener('visibilitychange', () => {
   if(!document.hidden){
-    if(phaseSchedule.length > 0 || localStorage.getItem(TIMER_STORAGE_KEY)){
-      tickTimer();
-      if(phaseSchedule.length > 0 && !timerPaused && !isAudioClockInSync()){
-        armWebAudioChimesFromNow();
-      }
-    }
+    recoverForegroundAudioAndTimer();
     if(loadTgQueue().length > 0){
       processTelegramQueue(true);
     } else {
@@ -3947,6 +4083,10 @@ document.addEventListener('visibilitychange', () => {
     }
   }
 });
+if(typeof window !== 'undefined' && typeof window.addEventListener === 'function'){
+  window.addEventListener('pageshow', () => { if(!document.hidden) recoverForegroundAudioAndTimer(); });
+  window.addEventListener('focus', () => { if(!document.hidden) recoverForegroundAudioAndTimer(); });
+}
 
 function startExerciseTimer(exIdx, setIdx=0){
   const ex = getCurrentList()[exIdx];
@@ -3957,6 +4097,8 @@ function startExerciseTimer(exIdx, setIdx=0){
 
 function openRestChooser(name, restOpts){
   if(finishTimeout){ clearTimeout(finishTimeout); finishTimeout = null; }
+  ensureAudioUnlocked(true);
+  ensureMasterPipMp4();
   clearScheduledChimes();
   stopTimerWorker();
   phaseSchedule = [];
@@ -3994,7 +4136,7 @@ function startCountDown(seconds, label="Satzpause"){
 
 function startPhaseSchedule(phases, forName){
   if(finishTimeout){ clearTimeout(finishTimeout); finishTimeout = null; }
-  ensureAudioUnlocked();
+  ensureAudioUnlocked(true);
   try{
     if('Notification' in window && Notification.permission === 'default'){
       Notification.requestPermission().catch(()=>{});
@@ -4027,24 +4169,19 @@ function startPhaseSchedule(phases, forName){
   restEndTime = first.endAt;
   document.getElementById('restSub').textContent = restLabel;
 
-  armWebAudioChimesFromNow();
+  armWebAudioChimesFromNow(true);
   saveTimerState();
   updateTimerUI();
   runTimerLoop();
 
   ensureMasterPipMp4();
   const pv = document.getElementById('pipTimerVideo');
-  if(pv && pipVideoReady){
-    syncPipVideoTime(true);
+  if(pv){
     if(isPipActive()){
+      syncPipVideoTime(true);
       try{ const pr = pv.play(); if(pr && pr.catch) pr.catch(()=>{}); }catch(e){}
-    } else if(isAutoPipEnabled()){
-      // Für Chrome/Desktop: Video stumm starten, damit Browser beim Tab-/App-Wechsel automatisch PiP öffnet;
-      // für iPhone/iPad/Safari: direkt synchron im selben Tipp ins PiP öffnen!
-      try{ const pr = pv.play(); if(pr && pr.catch) pr.catch(()=>{}); }catch(e){}
-      if(shouldImmediateAutoOpenPipOnStart(pv)){
-        openPipNow(true);
-      }
+    } else if(isAutoPipEnabled() && shouldImmediateAutoOpenPipOnStart(pv)){
+      openPipNow(true);
     }
   }
 }
@@ -4069,10 +4206,13 @@ function tickTimer(){
     if(phaseChanged){
       if(navigator.vibrate) navigator.vibrate([220, 100, 220]);
       if(!isAudioClockInSync()){
-        playBeep(false);
-        armWebAudioChimesFromNow();
+        playBeep(false, false);
+        armWebAudioChimesFromNow(false);
       }
       saveTimerState();
+    } else if(sharedAudioCtx && sharedAudioCtx.state === 'running' && !isAudioClockInSync() && (now - lastAudioResyncTryMs > 1000)){
+      lastAudioResyncTryMs = now;
+      armWebAudioChimesFromNow(false);
     }
     updateTimerUI();
     if(isPipActive() || isAutoPipEnabled()) syncPipVideoTime(phaseChanged);
@@ -5131,7 +5271,7 @@ document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () =>
 renderView();
 restoreTimerState();
 renderAutoPipBtn();
-setTimeout(() => ensureMasterPipMp4(), 160);
+ensureMasterPipMp4();
 updateTgBadge();
 processTelegramQueue(true).then(() => syncFromTelegramChannel(true));
 if(navigator.storage && navigator.storage.persist){ navigator.storage.persist().catch(()=>{}); }
