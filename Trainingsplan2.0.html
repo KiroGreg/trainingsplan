@@ -334,6 +334,9 @@
   .run-btn{flex:1;background:var(--card2);border:1px solid var(--line);color:var(--ink);border-radius:12px;padding:12px 4px;font:inherit;font-weight:600;cursor:pointer;font-family:'Barlow Condensed',sans-serif;font-size:16px;}
   .run-btn.pip-on{border-color:var(--cool);color:var(--cool);background:rgba(82,166,255,.16);}
   .run-btn.stop{background:var(--hot);color:#1a0d09;border-color:var(--hot);}
+  .rest-sub-row{display:flex;align-items:center;justify-content:center;gap:8px;margin-top:2px;flex-wrap:wrap;}
+  .autopip-chip{background:var(--field);border:1px solid var(--line);color:var(--muted);border-radius:999px;padding:2px 9px;font-size:11px;font-weight:600;cursor:pointer;font-family:inherit;transition:.15s;}
+  .autopip-chip.on{border-color:rgba(82,166,255,.55);color:#9fd0ff;background:rgba(82,166,255,.13);}
   .hidden{display:none;}
 </style>
 </head>
@@ -423,18 +426,21 @@
 
     <div id="restRun" class="hidden">
       <div id="restTime" class="rest-time">01:30</div>
-      <div id="restSub" style="text-align:center;font-size:12.5px;color:var(--muted)">Satzpause</div>
+      <div class="rest-sub-row">
+        <div id="restSub" style="text-align:center;font-size:12.5px;color:var(--muted)">Satzpause</div>
+        <button id="autoPipBtn" class="autopip-chip on" title="Schwebendes PiP-Fenster automatisch öffnen" onclick="toggleAutoPipPref()">⧉ Auto-PiP: AN</button>
+      </div>
       <div class="rest-bar"><div id="restFill"></div></div>
       <div class="run-actions">
         <button class="run-btn" onclick="adjustTime(-5)">−5s</button>
         <button class="run-btn" id="pauseBtn" onclick="toggleTimerPause()">Pause</button>
         <button class="run-btn" onclick="adjustTime(5)">+5s</button>
-        <button class="run-btn" id="pipBtn" title="Schwebendes Bild-im-Bild Fenster (PiP)" onclick="toggleTimerPiP()">⧉</button>
+        <button class="run-btn" id="pipBtn" title="Schwebendes Bild-im-Bild Fenster (PiP) ein/aus" onclick="toggleTimerPiP()">⧉</button>
         <button class="run-btn" title="Tonsignal testen" onclick="playBeep(true)">🔔</button>
         <button class="run-btn stop" onclick="closeRest()">Stop</button>
       </div>
     </div>
-    <video id="pipTimerVideo" playsinline webkit-playsinline muted style="position:fixed;bottom:2px;right:2px;width:80px;height:40px;opacity:0.015;pointer-events:none;z-index:-1;"></video>
+    <video id="pipTimerVideo" playsinline webkit-playsinline muted autopictureinpicture style="position:fixed;bottom:2px;right:2px;width:80px;height:40px;opacity:0.015;pointer-events:none;z-index:-1;"></video>
   </div>
 </div>
 
@@ -2981,22 +2987,65 @@ function jumpAndEdit(dayKey, areaIdx, exIdx){
   openExModal(exIdx);
 }
 
-/* ---- Dynamische Timer-Berechnung aus den Satz-Feldern + Musik-freundliche Audio-Engine ---- */
+/* ---- Dynamische Timer-Berechnung aus den Satz-Feldern + Musik-freundliche Audio- & Auto-PiP-Engine ---- */
 const TIMER_STORAGE_KEY = 'sprungplan_timer_v1';
+const AUTO_PIP_KEY = 'sprungplan_autopip_v1';
 let restInterval = null, timerWorker = null, finishTimeout = null;
 let restEndTime = 0, restTimeLeft = 0, restTotalTime = 0, timerPaused = false, pausedAtMs = 0;
 let phaseSchedule = [], currentPhaseIndex = 0;
 let restForName = '', restLabel = 'Satzpause';
-let sharedAudioCtx = null, scheduledChimeNodes = [], scheduledWallAnchor = null;
-let pipBlobUrl = null, pipVideoReady = false, pipMode = 'none', pipBuildSeq = 0, pipEncoding = false;
-let pipSingleMaxSec = 0, pipPhaseDurs = [], pipCanvas = null, pipCtx = null, pipStream = null;
+let sharedAudioCtx = null, keepAliveNodes = null, scheduledChimeNodes = [], scheduledWallAnchor = null;
+let pipBlobUrl = null, pipVideoReady = false, pipMode = 'none', pipEncoding = false, pipMasterPromise = null;
+let pipCanvas = null, pipCtx = null, pipStream = null;
+
+// Master-MP4 Zeitachsen (in Sekunden): 1x beim Start erzeugt, sofort ohne Ladezeit für Auto-PiP bereit!
+// Segment A (Pause bis 240s): t = 0..240, danach 120s "✓ ZEIT UM!" Haltebild (240..360)
+// Segment B (Satz bis 150s):  t = 360..510, danach 120s "✓ ZEIT UM!" Haltebild (510..630)
+// Segment C (Kombi Satz <=60s + 60s Pause, z. B. Sprint & Iso-Squat): Satz t = 630..690 -> Pause t = 690..750 -> Haltebild 750..870
+const PIP_REST_END = 240;
+const PIP_WORK_START = 360, PIP_WORK_MAX = 150, PIP_WORK_END = 510;
+const PIP_COMBO_START = 630, PIP_COMBO_MID = 690, PIP_COMBO_END = 750;
+
+function isAutoPipEnabled(){
+  try{ return localStorage.getItem(AUTO_PIP_KEY) !== '0'; }catch(e){ return true; }
+}
+
+function renderAutoPipBtn(){
+  const btn = typeof document !== 'undefined' ? document.getElementById('autoPipBtn') : null;
+  if(!btn) return;
+  const on = isAutoPipEnabled();
+  btn.classList.toggle('on', on);
+  btn.textContent = on ? '⧉ Auto-PiP: AN' : '⧉ Auto-PiP: AUS';
+  const v = typeof document !== 'undefined' ? document.getElementById('pipTimerVideo') : null;
+  if(v){
+    try{
+      v.autoPictureInPicture = on;
+      if(on) v.setAttribute('autopictureinpicture', '');
+      else v.removeAttribute('autopictureinpicture');
+    }catch(e){}
+  }
+}
+
+function toggleAutoPipPref(){
+  const next = !isAutoPipEnabled();
+  try{ localStorage.setItem(AUTO_PIP_KEY, next ? '1' : '0'); }catch(e){}
+  renderAutoPipBtn();
+  if(next && phaseSchedule.length > 0 && !timerPaused && !isPipActive()){
+    openPipNow(false);
+  } else if(!next && isPipActive()){
+    exitTimerPiP();
+  }
+  showToast(next ? '⧉ Auto-PiP aktiviert — öffnet automatisch beim Timer-Start' : 'Auto-PiP deaktiviert (manuell über ⧉ weiterhin möglich)');
+}
 
 function getTimerAudioMode(){
   // 'ambient' mischt sich auf iOS (AVAudioSessionCategoryAmbient / MixWithOthers) mit Spotify & Apple Music, ohne die Musik jemals zu stoppen!
   return 'ambient';
 }
 
-function renderAudioModeBtn(){}
+function renderAudioModeBtn(){
+  renderAutoPipBtn();
+}
 
 function applyAudioSessionType(mode){
   try{
@@ -3085,6 +3134,53 @@ function getTimerPlanForSet(ex, setIdx){
   };
 }
 
+function bindAudioCtxEvents(ctx){
+  if(!ctx || ctx._bound || typeof ctx.addEventListener !== 'function') return;
+  ctx._bound = true;
+  ctx.addEventListener('statechange', () => {
+    if(ctx !== sharedAudioCtx) return;
+    if(ctx.state === 'running' && !timerPaused && phaseSchedule.length > 0 && !isAudioClockInSync()){
+      armWebAudioChimesFromNow();
+    }
+  });
+}
+
+function stopKeepAliveNode(){
+  if(!keepAliveNodes) return;
+  try{ keepAliveNodes.osc.stop(); }catch(e){}
+  try{ keepAliveNodes.osc.disconnect(); }catch(e){}
+  try{ keepAliveNodes.gain.disconnect(); }catch(e){}
+  keepAliveNodes = null;
+}
+
+function startKeepAliveNode(ctx){
+  if(!ctx || ctx.state !== 'running' || keepAliveNodes) return;
+  try{
+    // Unhörbarer -100dB Impuls verhindert, dass iOS Safari den Web-Audio-Kontext während langer 90–180s Satzpausen einschläfert
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(1, ctx.currentTime);
+    gain.gain.setValueAtTime(0.00001, ctx.currentTime);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    keepAliveNodes = { osc, gain };
+  }catch(e){}
+}
+
+function recreateAudioContext(){
+  stopKeepAliveNode();
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if(!AC) return null;
+  if(sharedAudioCtx){
+    try{ sharedAudioCtx.close(); }catch(e){}
+  }
+  sharedAudioCtx = new AC();
+  bindAudioCtxEvents(sharedAudioCtx);
+  return sharedAudioCtx;
+}
+
 function ensureAudioUnlocked(){
   try{
     applyAudioSessionType('ambient');
@@ -3092,13 +3188,33 @@ function ensureAudioUnlocked(){
     if(!AC) return null;
     if(!sharedAudioCtx || sharedAudioCtx.state === 'closed'){
       sharedAudioCtx = new AC();
+      bindAudioCtxEvents(sharedAudioCtx);
     }
-    if(sharedAudioCtx.state === 'suspended'){
-      sharedAudioCtx.resume().catch(()=>{});
+    // Wichtig für iOS Safari: Nach App-Wechsel steht state auf 'interrupted' (nicht nur 'suspended')!
+    if(sharedAudioCtx.state !== 'running'){
+      const ctxRef = sharedAudioCtx;
+      const p = ctxRef.resume();
+      if(p && typeof p.catch === 'function'){
+        p.catch(() => {
+          if(sharedAudioCtx === ctxRef){
+            try{
+              const fresh = recreateAudioContext();
+              if(fresh && fresh.state !== 'running') fresh.resume().catch(()=>{});
+            }catch(e2){}
+          }
+        });
+      }
     }
     return sharedAudioCtx;
   }catch(e){ return null; }
 }
+
+document.addEventListener('pointerdown', () => {
+  ensureMasterPipMp4();
+  if(phaseSchedule.length > 0 && !timerPaused && sharedAudioCtx && sharedAudioCtx.state !== 'running'){
+    armWebAudioChimesFromNow();
+  }
+}, { passive: true });
 
 /* Deutliche Tonmuster:
    - Phasenwechsel (z. B. Sprint → Pause): 3 kräftige Signaltöne über ~0.92s
@@ -3140,17 +3256,26 @@ function scheduleChimeOnCtx(ctx, baseCtxTime, isFinal, recordNodes=false){
 
 async function playBeep(isFinal=false){
   try{
-    const ctx = ensureAudioUnlocked();
+    let ctx = ensureAudioUnlocked();
     if(!ctx) return;
-    if(ctx.state === 'suspended'){
+    if(ctx.state !== 'running'){
       try { await ctx.resume(); } catch(e){}
     }
+    ctx = sharedAudioCtx || ctx;
+    if(ctx.state !== 'running'){
+      ctx = recreateAudioContext();
+    }
+    if(ctx && ctx.state !== 'running'){
+      try { await ctx.resume(); } catch(e2){}
+    }
+    if(!ctx) return;
     scheduleChimeOnCtx(ctx, ctx.currentTime + 0.03, isFinal, false);
   }catch(e){}
 }
 
 function clearScheduledChimes(){
   scheduledWallAnchor = null;
+  stopKeepAliveNode();
   if(!scheduledChimeNodes.length) return;
   scheduledChimeNodes.forEach(n => {
     try { n.osc.stop(); } catch(e){}
@@ -3174,12 +3299,20 @@ function armWebAudioChimesFromNow(){
   if(timerPaused || !phaseSchedule.length) return;
   const ctx = ensureAudioUnlocked();
   if(!ctx) return;
-  if(ctx.state === 'suspended'){
+  if(ctx.state !== 'running'){
     ctx.resume().then(() => {
       if(!timerPaused && phaseSchedule.length && !scheduledWallAnchor) armWebAudioChimesFromNow();
-    }).catch(()=>{});
+    }).catch(() => {
+      try{
+        const fresh = recreateAudioContext();
+        if(fresh) fresh.resume().then(() => {
+          if(!timerPaused && phaseSchedule.length && !scheduledWallAnchor) armWebAudioChimesFromNow();
+        }).catch(()=>{});
+      }catch(e2){}
+    });
     return;
   }
+  startKeepAliveNode(ctx);
   const wallNow = Date.now();
   const ctxNow = ctx.currentTime;
   let count = 0;
@@ -3195,60 +3328,80 @@ function armWebAudioChimesFromNow(){
   }
 }
 
-/* ---- Natives Bild-im-Bild (PiP) Countdown-Video für iPhone Safari & Desktop ---- */
+/* ---- Natives Bild-im-Bild (PiP) Master-Countdown-Video & Auto-PiP für iPhone Safari & Desktop ---- */
 function drawPipFrameOnCtx(g, w, h, label, kind, remSec, totalSec, isDone){
-  g.fillStyle = '#0d0f14';
-  g.fillRect(0, 0, w, h);
-
   if(isDone){
-    g.fillStyle = '#2fb574';
+    g.fillStyle = '#0f2d1e';
+    g.fillRect(0, 0, w, h);
+    g.strokeStyle = '#2fb574';
+    g.lineWidth = 8;
+    g.strokeRect(4, 4, w - 8, h - 8);
+    g.fillStyle = '#57f2a1';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.font = '700 76px -apple-system, system-ui, sans-serif';
-    g.fillText('✓ FERTIG', w / 2, h / 2 - 8);
-    g.fillStyle = '#2fb574';
-    g.fillRect(36, 198, w - 72, 16);
+    g.font = '700 68px -apple-system, system-ui, sans-serif';
+    g.fillText('✓ ZEIT UM!', w / 2, h / 2 - 4);
     return;
   }
 
-  const isWork = kind === 'w';
-  const emoji = isWork ? '⚡' : '😮‍💨';
-  const cleanLbl = String(label || (isWork ? 'Satz' : 'Pause')).replace(/^(?:⚡|😮‍💨)\s*/u, '');
-  g.fillStyle = isWork ? '#ff5a3c' : '#52a6ff';
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  g.font = '600 26px -apple-system, system-ui, sans-serif';
-  g.fillText(`${emoji} ${cleanLbl}`.slice(0, 28), w / 2, 42);
+  g.fillStyle = '#0d0f14';
+  g.fillRect(0, 0, w, h);
 
   const secInt = Math.max(0, Math.ceil(remSec));
+  const isWork = kind === 'w';
+  const isFinalCountdown = secInt <= 5;
+  const accent = isFinalCountdown ? '#ff5a3c' : (isWork ? '#ff5a3c' : '#52a6ff');
+  const emoji = isWork ? '⚡' : '😮‍💨';
+  const cleanLbl = String(label || (isWork ? 'SATZ' : 'PAUSE')).replace(/^(?:⚡|😮‍💨)\s*/u, '');
+
+  g.fillStyle = accent;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.font = '700 26px -apple-system, system-ui, sans-serif';
+  g.fillText(`${emoji} ${cleanLbl}`.slice(0, 26), w / 2, 38);
+
   const m = Math.floor(secInt / 60);
   const s = secInt % 60;
   const timeStr = (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
-  g.fillStyle = '#ffffff';
-  g.font = '700 112px ui-rounded, -apple-system, system-ui, sans-serif';
+  g.fillStyle = isFinalCountdown ? '#ffb454' : '#ffffff';
+  g.font = '700 116px ui-rounded, -apple-system, system-ui, sans-serif';
   g.fillText(timeStr, w / 2, 128);
 
-  const barX = 36, barY = 198, barW = w - 72, barH = 16;
+  const barX = 36, barY = 194, barW = w - 72, barH = 14;
   g.fillStyle = '#20242d';
   g.beginPath();
-  if(g.roundRect) g.roundRect(barX, barY, barW, barH, 8); else g.rect(barX, barY, barW, barH);
+  if(g.roundRect) g.roundRect(barX, barY, barW, barH, 7); else g.rect(barX, barY, barW, barH);
   g.fill();
 
-  const pct = Math.max(0, Math.min(1, remSec / Math.max(1, totalSec)));
+  const refTotal = totalSec > 0 ? totalSec : ((secInt % 60) || 60);
+  const pct = totalSec > 0
+    ? Math.max(0, Math.min(1, remSec / Math.max(1, totalSec)))
+    : Math.max(0.05, Math.min(1, ((secInt - 1) % 60 + 1) / 60));
   const fillW = Math.round(barW * pct);
   if(fillW > 0){
-    g.fillStyle = isWork ? '#ff5a3c' : '#52a6ff';
+    g.fillStyle = accent;
     g.beginPath();
-    if(g.roundRect) g.roundRect(barX, barY, Math.max(10, fillW), barH, 8); else g.rect(barX, barY, Math.max(10, fillW), barH);
+    if(g.roundRect) g.roundRect(barX, barY, Math.max(10, fillW), barH, 7); else g.rect(barX, barY, Math.max(10, fillW), barH);
     g.fill();
   }
 }
 
 function muxAvcMp4(width, height, avcCBytes, samples, fps){
-  // Reines Video-MP4 OHNE Audio-Spur (-an): Dadurch behandelt iOS Safari das PiP-Video rein visuell und stoppt NIEMALS Spotify / Apple Music!
+  // Reines Video-MP4 OHNE Audio-Spur (-an) mit variablen Frame-Dauern (stts Run-Length):
+  // Dadurch halten die "✓ ZEIT UM!"-Frames 120s lang mit nur 1 Frame Speicherbedarf, und Spotify / Apple Music stoppt NIEMALS!
   const timescale = 1000;
-  const sampleDelta = Math.round(timescale / fps);
-  const totalVideoDur = samples.length * sampleDelta;
+  const defaultDelta = Math.round(timescale / (fps || 1));
+  const runs = [];
+  let totalVideoDur = 0;
+  for(let i = 0; i < samples.length; i++){
+    const d = Math.max(1, Math.round(samples[i].durMs || defaultDelta));
+    totalVideoDur += d;
+    if(runs.length && runs[runs.length - 1].delta === d){
+      runs[runs.length - 1].count++;
+    } else {
+      runs.push({ count: 1, delta: d });
+    }
+  }
 
   const u32 = v => [(v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255];
   const u16 = v => [(v >>> 8) & 255, v & 255];
@@ -3301,7 +3454,9 @@ function muxAvcMp4(width, height, avcCBytes, samples, fps){
     avcC, pasp
   );
   const vStsd = fullBox('stsd', 0, 0, u32(1), avc1);
-  const vStts = fullBox('stts', 0, 0, u32(1), u32(samples.length), u32(sampleDelta));
+  const sttsEntries = [];
+  runs.forEach(r => { sttsEntries.push(...u32(r.count), ...u32(r.delta)); });
+  const vStts = fullBox('stts', 0, 0, u32(runs.length), sttsEntries);
   const keyIndices = [];
   samples.forEach((s, i) => { if(s.key) keyIndices.push(...u32(i + 1)); });
   const vStss = fullBox('stss', 0, 0, u32(samples.filter(s => s.key).length), keyIndices);
@@ -3335,6 +3490,7 @@ function isPipActive(){
 function updatePipBtnState(){
   const btn = document.getElementById('pipBtn');
   if(btn) btn.classList.toggle('pip-on', isPipActive());
+  renderAutoPipBtn();
 }
 
 function bindPipVideoEvents(v){
@@ -3343,23 +3499,44 @@ function bindPipVideoEvents(v){
   v.addEventListener('webkitpresentationmodechanged', updatePipBtnState);
   v.addEventListener('enterpictureinpicture', updatePipBtnState);
   v.addEventListener('leavepictureinpicture', updatePipBtnState);
+  try{
+    if('mediaSession' in navigator && navigator.mediaSession && typeof navigator.mediaSession.setActionHandler === 'function'){
+      navigator.mediaSession.setActionHandler('enterpictureinpicture', () => {
+        if(isAutoPipEnabled() && phaseSchedule.length > 0 && !isPipActive()){
+          openPipNow(true);
+        }
+      });
+    }
+  }catch(e){}
+}
+
+function isComboTwoPhaseSchedule(){
+  return phaseSchedule.length === 2
+    && phaseSchedule[0].k === 'w'
+    && phaseSchedule[1].k === 'r'
+    && phaseSchedule[0].s <= 60
+    && Math.round(phaseSchedule[1].s) === 60;
 }
 
 function expectedPipVideoTime(){
-  if(!phaseSchedule.length) return 0;
+  if(!phaseSchedule.length) return PIP_REST_END + 0.2;
   const now = Date.now();
-  if(pipSingleMaxSec > 0){
-    const endAt = phaseSchedule[0].endAt || now;
-    const remFloat = timerPaused ? restTimeLeft : Math.max(0, (endAt - now) / 1000);
-    return Math.max(0, Math.min(pipSingleMaxSec, pipSingleMaxSec - remFloat));
-  }
-  const idx = Math.min(currentPhaseIndex, Math.max(0, pipPhaseDurs.length - 1));
-  let offset = 0;
-  for(let j = 0; j < idx; j++) offset += (pipPhaseDurs[j] || 0);
-  const curDur = pipPhaseDurs[idx] || restTotalTime || 1;
-  const endAt = (phaseSchedule[idx] && phaseSchedule[idx].endAt) || now;
+  const idx = Math.min(currentPhaseIndex, phaseSchedule.length - 1);
+  const p = phaseSchedule[idx];
+  const endAt = (p && p.endAt) || now;
   const remFloat = timerPaused ? restTimeLeft : Math.max(0, (endAt - now) / 1000);
-  return Math.max(0, offset + Math.max(0, Math.min(curDur, curDur - remFloat)));
+
+  if(isComboTwoPhaseSchedule()){
+    if(idx === 0){
+      return PIP_COMBO_MID - Math.max(0, Math.min(60, remFloat));
+    }
+    return PIP_COMBO_END - Math.max(0, Math.min(60, remFloat));
+  }
+
+  if(p && p.k === 'w' && remFloat <= PIP_WORK_MAX){
+    return PIP_WORK_END - Math.max(0, Math.min(PIP_WORK_MAX, remFloat));
+  }
+  return PIP_REST_END - Math.max(0, Math.min(PIP_REST_END, remFloat));
 }
 
 function syncPipVideoTime(forceSeek=false){
@@ -3378,14 +3555,14 @@ function syncPipVideoTime(forceSeek=false){
 function renderPipStreamFrame(){
   if(!pipCanvas && typeof document !== 'undefined' && document.createElement){
     pipCanvas = document.createElement('canvas');
-    pipCanvas.width = 480;
-    pipCanvas.height = 240;
+    pipCanvas.width = 448;
+    pipCanvas.height = 224;
     pipCtx = pipCanvas.getContext ? pipCanvas.getContext('2d') : null;
   }
   if(!pipCtx) return;
   const curP = phaseSchedule[Math.min(currentPhaseIndex, Math.max(0, phaseSchedule.length - 1))];
   const kind = (curP && curP.k) ? curP.k : (/pause|erholung/i.test(restLabel || '') ? 'r' : 'w');
-  drawPipFrameOnCtx(pipCtx, 480, 240, (timerPaused ? '⏸ ' : '') + (restLabel || 'Timer'), kind, restTimeLeft, restTotalTime, phaseSchedule.length === 0);
+  drawPipFrameOnCtx(pipCtx, 448, 224, (timerPaused ? '⏸ ' : '') + (restLabel || 'Timer'), kind, restTimeLeft, restTotalTime, phaseSchedule.length === 0);
   if(pipStream && pipStream.getVideoTracks){
     const tr = pipStream.getVideoTracks()[0];
     if(tr && typeof tr.requestFrame === 'function'){
@@ -3413,166 +3590,170 @@ function initFallbackStreamPiP(v){
   }catch(e){ return false; }
 }
 
-async function preparePipVideoFromSchedule(){
-  const seq = ++pipBuildSeq;
+/* Erzeugt 1x beim Seitenstart im Hintergrund das Master-Countdown-MP4 (Pause 04:00, Satz 02:30, Sprint+Pause Kombi):
+   Dadurch ist das Video bereits geladen (readyState 4), wenn der Nutzer auf einen Timer-Button tippt → Auto-PiP öffnet sofort im selben Tipp! */
+function ensureMasterPipMp4(){
+  if(pipVideoReady || pipMasterPromise) return pipMasterPromise;
   const v = typeof document !== 'undefined' ? document.getElementById('pipTimerVideo') : null;
-  if(!v || !phaseSchedule.length) return;
+  if(!v) return null;
   bindPipVideoEvents(v);
+  renderAutoPipBtn();
 
-  const sched = phaseSchedule.map(p => ({ n: p.n, s: Math.max(1, Math.round(p.s)), k: p.k || 'r' }));
-  const totalSecRaw = sched.reduce((acc, p) => acc + p.s, 0);
-  if(totalSecRaw > 600 || typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined'){
+  if(typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined'){
     initFallbackStreamPiP(v);
-    return;
+    return null;
   }
 
   pipEncoding = true;
-  if(!isPipActive()) pipVideoReady = false;
-
-  try{
-    const codecs = ['avc1.42001f', 'avc1.42E01f', 'avc1.4d001f'];
-    const fpsOpts = [1, 2];
-    let chosenCfg = null;
-    for(const fpsTry of fpsOpts){
-      for(const codec of codecs){
-        try{
-          const cfg = { codec, width: 480, height: 240, bitrate: 280000, framerate: fpsTry, latencyMode: 'realtime', avc: { format: 'avc' } };
-          const sup = await VideoEncoder.isConfigSupported(cfg);
-          if(sup && sup.supported){ chosenCfg = cfg; break; }
-        }catch(e){}
+  pipMasterPromise = (async () => {
+    try{
+      const w = 448, h = 224;
+      const codecs = ['avc1.42001f', 'avc1.42E01f', 'avc1.4d001f'];
+      let chosenCfg = null;
+      for(const fpsTry of [1, 2]){
+        for(const codec of codecs){
+          try{
+            const cfg = { codec, width: w, height: h, bitrate: 260000, framerate: fpsTry, latencyMode: 'realtime', avc: { format: 'avc' } };
+            const sup = await VideoEncoder.isConfigSupported(cfg);
+            if(sup && sup.supported){ chosenCfg = cfg; break; }
+          }catch(e){}
+        }
+        if(chosenCfg) break;
       }
-      if(chosenCfg) break;
-    }
-    if(seq !== pipBuildSeq){ pipEncoding = false; return; }
-    if(!chosenCfg){
+      if(!chosenCfg){
+        pipEncoding = false;
+        initFallbackStreamPiP(v);
+        return;
+      }
+
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const g = c.getContext('2d');
+      if(!g){ pipEncoding = false; initFallbackStreamPiP(v); return; }
+
+      const frameSpecs = [];
+      // Segment A: Pause 240s -> 1s + 120s Haltebild
+      for(let sec = PIP_REST_END; sec >= 1; sec--){
+        frameSpecs.push({ label: 'PAUSE', kind: 'r', rem: sec, total: 0, done: false, durMs: 1000 });
+      }
+      frameSpecs.push({ label: '', kind: 'r', rem: 0, total: 0, done: true, durMs: 120000 });
+
+      // Segment B: Satz 150s -> 1s + 120s Haltebild
+      for(let sec = PIP_WORK_MAX; sec >= 1; sec--){
+        frameSpecs.push({ label: 'SATZ', kind: 'w', rem: sec, total: 0, done: false, durMs: 1000 });
+      }
+      frameSpecs.push({ label: '', kind: 'w', rem: 0, total: 0, done: true, durMs: 120000 });
+
+      // Segment C: Kombi 60s Satz -> 60s Pause (Sprint / Iso-Squat läuft auch im Hintergrund nahtlos durch!) + 120s Haltebild
+      for(let sec = 60; sec >= 1; sec--){
+        frameSpecs.push({ label: 'SATZ / SPRINT', kind: 'w', rem: sec, total: 0, done: false, durMs: 1000 });
+      }
+      for(let sec = 60; sec >= 1; sec--){
+        frameSpecs.push({ label: 'PAUSE', kind: 'r', rem: sec, total: 60, done: false, durMs: 1000 });
+      }
+      frameSpecs.push({ label: '', kind: 'r', rem: 0, total: 0, done: true, durMs: 120000 });
+
+      const samples = [];
+      const durQueue = [];
+      let avcC = null;
+      let encErr = null;
+      const enc = new VideoEncoder({
+        output(chunk, meta){
+          if(meta && meta.decoderConfig && meta.decoderConfig.description){
+            avcC = new Uint8Array(meta.decoderConfig.description);
+          }
+          const buf = new Uint8Array(chunk.byteLength);
+          chunk.copyTo(buf);
+          const dMs = durQueue.length ? durQueue.shift() : 1000;
+          samples.push({ data: buf, key: chunk.type === 'key', durMs: dMs });
+        },
+        error(e){ encErr = e; }
+      });
+      enc.configure(chosenCfg);
+
+      let tsUs = 0;
+      for(let i = 0; i < frameSpecs.length; i++){
+        if(encErr){ try{ enc.close(); }catch(e){} pipEncoding = false; initFallbackStreamPiP(v); return; }
+        const f = frameSpecs[i];
+        drawPipFrameOnCtx(g, w, h, f.label, f.kind, f.rem, f.total, f.done);
+        const durUs = f.durMs * 1000;
+        durQueue.push(f.durMs);
+        const vf = new VideoFrame(c, { timestamp: tsUs, duration: durUs });
+        tsUs += durUs;
+        enc.encode(vf, { keyFrame: true });
+        vf.close();
+        if(i > 0 && i % 35 === 0) await new Promise(r => setTimeout(r, 0));
+      }
+      await enc.flush();
+      enc.close();
+
+      if(encErr || !avcC || !samples.length){
+        pipEncoding = false;
+        initFallbackStreamPiP(v);
+        return;
+      }
+
+      const mp4Bytes = muxAvcMp4(w, h, avcC, samples, 1);
+      const blob = new Blob([mp4Bytes], { type: 'video/mp4' });
+      const nextUrl = URL.createObjectURL(blob);
+      if(pipBlobUrl){ try{ URL.revokeObjectURL(pipBlobUrl); }catch(e){} }
+      pipBlobUrl = nextUrl;
+
+      v.srcObject = null;
+      v.removeAttribute('src');
+      v.innerHTML = '';
+      const srcEl = document.createElement('source');
+      srcEl.type = 'video/mp4';
+      srcEl.src = nextUrl;
+      v.appendChild(srcEl);
+      v.muted = true;
+      v.defaultMuted = true;
+
+      await new Promise(resolve => {
+        const done = () => {
+          pipEncoding = false;
+          pipMode = 'mp4';
+          pipVideoReady = true;
+          updatePipBtnState();
+          if(phaseSchedule.length > 0){
+            syncPipVideoTime(true);
+            if(!timerPaused && (isPipActive() || isAutoPipEnabled())){
+              try{ const pr = v.play(); if(pr && pr.catch) pr.catch(()=>{}); }catch(e){}
+            }
+          }
+          resolve();
+        };
+        v.addEventListener('loadeddata', done, { once: true });
+        v.addEventListener('error', () => { pipEncoding = false; initFallbackStreamPiP(v); resolve(); }, { once: true });
+        v.load();
+      });
+    }catch(e){
       pipEncoding = false;
       initFallbackStreamPiP(v);
-      return;
     }
-
-    const fps = chosenCfg.framerate || 1;
-    const w = 480, h = 240;
-    const c = document.createElement('canvas');
-    c.width = w; c.height = h;
-    const g = c.getContext('2d');
-    if(!g){ pipEncoding = false; initFallbackStreamPiP(v); return; }
-
-    const frameList = [];
-    if(sched.length === 1){
-      const baseSec = sched[0].s;
-      const maxSec = baseSec + 60;
-      pipSingleMaxSec = maxSec;
-      pipPhaseDurs = [];
-      for(let sec = maxSec; sec >= 1; sec--){
-        for(let sub = 0; sub < fps; sub++){
-          frameList.push({ label: sched[0].n, kind: sched[0].k, rem: sec, total: baseSec, done: false });
-        }
-      }
-    } else {
-      pipSingleMaxSec = 0;
-      pipPhaseDurs = sched.map(p => p.s);
-      sched.forEach(p => {
-        for(let sec = p.s; sec >= 1; sec--){
-          for(let sub = 0; sub < fps; sub++){
-            frameList.push({ label: p.n, kind: p.k, rem: sec, total: p.s, done: false });
-          }
-        }
-      });
-    }
-    frameList.push({ label: '', kind: 'r', rem: 0, total: 1, done: true });
-
-    const samples = [];
-    let avcC = null;
-    let encErr = null;
-    const enc = new VideoEncoder({
-      output(chunk, meta){
-        if(meta && meta.decoderConfig && meta.decoderConfig.description){
-          avcC = new Uint8Array(meta.decoderConfig.description);
-        }
-        const buf = new Uint8Array(chunk.byteLength);
-        chunk.copyTo(buf);
-        samples.push({ data: buf, key: chunk.type === 'key' });
-      },
-      error(e){ encErr = e; }
-    });
-    enc.configure(chosenCfg);
-
-    const stepUs = Math.round(1000000 / fps);
-    for(let i = 0; i < frameList.length; i++){
-      if(seq !== pipBuildSeq || encErr){ try{ enc.close(); }catch(e){} pipEncoding = false; return; }
-      const f = frameList[i];
-      drawPipFrameOnCtx(g, w, h, f.label, f.kind, f.rem, f.total, f.done);
-      const vf = new VideoFrame(c, { timestamp: i * stepUs, duration: stepUs });
-      enc.encode(vf, { keyFrame: true });
-      vf.close();
-      if(i > 0 && i % 25 === 0) await new Promise(r => setTimeout(r, 0));
-    }
-    await enc.flush();
-    enc.close();
-
-    if(seq !== pipBuildSeq || encErr || !avcC || !samples.length){
-      pipEncoding = false;
-      if(encErr) initFallbackStreamPiP(v);
-      return;
-    }
-
-    const mp4Bytes = muxAvcMp4(w, h, avcC, samples, fps);
-    const blob = new Blob([mp4Bytes], { type: 'video/mp4' });
-    const nextUrl = URL.createObjectURL(blob);
-
-    if(seq !== pipBuildSeq){ URL.revokeObjectURL(nextUrl); pipEncoding = false; return; }
-    if(pipStream){
-      try{ pipStream.getTracks().forEach(t => t.stop()); }catch(e){}
-      pipStream = null;
-    }
-    if(pipBlobUrl){
-      try{ URL.revokeObjectURL(pipBlobUrl); }catch(e){}
-    }
-    pipBlobUrl = nextUrl;
-
-    v.srcObject = null;
-    v.removeAttribute('src');
-    v.innerHTML = '';
-    const srcEl = document.createElement('source');
-    srcEl.type = 'video/mp4';
-    srcEl.src = nextUrl;
-    v.appendChild(srcEl);
-    v.muted = true;
-    v.defaultMuted = true;
-
-    const onReady = () => {
-      if(seq !== pipBuildSeq) return;
-      pipEncoding = false;
-      pipMode = 'mp4';
-      pipVideoReady = true;
-      updatePipBtnState();
-      syncPipVideoTime(true);
-      // Nur abspielen, wenn PiP bereits offen ist — sonst erst beim Antippen von ⧉ starten, damit niemals Audio-Fokus angefragt wird!
-      if(!timerPaused && isPipActive()){
-        try{ const pr = v.play(); if(pr && pr.catch) pr.catch(()=>{}); }catch(e){}
-      }
-    };
-    v.addEventListener('loadeddata', onReady, { once: true });
-    v.load();
-  }catch(e){
-    pipEncoding = false;
-    initFallbackStreamPiP(v);
-  }
+  })();
+  return pipMasterPromise;
 }
 
-function toggleTimerPiP(){
-  const v = document.getElementById('pipTimerVideo');
-  if(!v) return;
-  bindPipVideoEvents(v);
+function shouldImmediateAutoOpenPipOnStart(v){
+  // Auf iPhone/iPad/Safari gibt es kein Tab-Leave-AutoPiP ohne Finger-Tipp → direkt synchron beim Timer-Start öffnen!
+  if(!v) return false;
+  if(typeof v.webkitSupportsPresentationMode === 'function') return true;
+  if(typeof navigator !== 'undefined' && /iPhone|iPad|iPod|Android/i.test(navigator.userAgent || '')) return true;
+  return false;
+}
 
-  if(isPipActive()){
-    exitTimerPiP();
-    return;
-  }
+function openPipNow(silentFail=false){
+  const v = document.getElementById('pipTimerVideo');
+  if(!v) return false;
+  bindPipVideoEvents(v);
+  if(isPipActive()) return true;
+
   if(!pipVideoReady){
+    ensureMasterPipMp4();
     if(pipEncoding || !initFallbackStreamPiP(v)){
-      showToast('⏳ Uhr wird vorbereitet — gleich nochmal antippen.');
-      return;
+      if(!silentFail) showToast('⏳ Schwebende Uhr ist in 1 Sek. bereit — gleich nochmal antippen.');
+      return false;
     }
   }
 
@@ -3589,7 +3770,7 @@ function toggleTimerPiP(){
     if(typeof v.webkitSupportsPresentationMode === 'function' && v.webkitSupportsPresentationMode('picture-in-picture')){
       v.webkitSetPresentationMode('picture-in-picture');
       updatePipBtnState();
-      return;
+      return true;
     }
     if(typeof v.requestPictureInPicture === 'function'){
       v.requestPictureInPicture().then(() => updatePipBtnState()).catch(() => {
@@ -3600,19 +3781,28 @@ function toggleTimerPiP(){
             return;
           }
         }catch(e2){}
-        showToast(standaloneErrMsg, true);
+        if(!silentFail) showToast(standaloneErrMsg, true);
       });
-      return;
+      return true;
     }
     if(typeof v.webkitSetPresentationMode === 'function'){
       v.webkitSetPresentationMode('picture-in-picture');
       updatePipBtnState();
-      return;
+      return true;
     }
-    showToast(standaloneErrMsg, true);
+    if(!silentFail) showToast(standaloneErrMsg, true);
   }catch(e){
-    showToast(standaloneErrMsg, true);
+    if(!silentFail) showToast(standaloneErrMsg, true);
   }
+  return false;
+}
+
+function toggleTimerPiP(){
+  if(isPipActive()){
+    exitTimerPiP();
+    return;
+  }
+  openPipNow(false);
 }
 
 function exitTimerPiP(){
@@ -3627,25 +3817,11 @@ function exitTimerPiP(){
   updatePipBtnState();
 }
 
-function cleanupPipVideo(){
-  pipBuildSeq++;
-  pipEncoding = false;
-  pipVideoReady = false;
-  pipMode = 'none';
-  pipSingleMaxSec = 0;
-  pipPhaseDurs = [];
+function stopPipPlaybackKeepMaster(){
   exitTimerPiP();
   const v = typeof document !== 'undefined' ? document.getElementById('pipTimerVideo') : null;
   if(v){
-    try{ v.pause(); v.srcObject = null; v.innerHTML = ''; v.removeAttribute('src'); v.load(); }catch(e){}
-  }
-  if(pipStream){
-    try{ pipStream.getTracks().forEach(t => t.stop()); }catch(e){}
-    pipStream = null;
-  }
-  if(pipBlobUrl){
-    try{ URL.revokeObjectURL(pipBlobUrl); }catch(e){}
-    pipBlobUrl = null;
+    try{ v.pause(); }catch(e){}
   }
   updatePipBtnState();
 }
@@ -3728,7 +3904,7 @@ function restoreTimerState(){
     document.getElementById('restSub').textContent = restLabel;
     document.getElementById('pauseBtn').textContent = 'Weiter';
     updateTimerUI();
-    preparePipVideoFromSchedule();
+    ensureMasterPipMp4();
     return;
   }
 
@@ -3740,7 +3916,7 @@ function restoreTimerState(){
     document.getElementById('restRun').classList.remove('hidden');
     document.getElementById('rest').classList.remove('hidden');
     armWebAudioChimesFromNow();
-    preparePipVideoFromSchedule();
+    ensureMasterPipMp4();
     tickTimer();
     runTimerLoop();
   } else {
@@ -3855,7 +4031,22 @@ function startPhaseSchedule(phases, forName){
   saveTimerState();
   updateTimerUI();
   runTimerLoop();
-  preparePipVideoFromSchedule();
+
+  ensureMasterPipMp4();
+  const pv = document.getElementById('pipTimerVideo');
+  if(pv && pipVideoReady){
+    syncPipVideoTime(true);
+    if(isPipActive()){
+      try{ const pr = pv.play(); if(pr && pr.catch) pr.catch(()=>{}); }catch(e){}
+    } else if(isAutoPipEnabled()){
+      // Für Chrome/Desktop: Video stumm starten, damit Browser beim Tab-/App-Wechsel automatisch PiP öffnet;
+      // für iPhone/iPad/Safari: direkt synchron im selben Tipp ins PiP öffnen!
+      try{ const pr = pv.play(); if(pr && pr.catch) pr.catch(()=>{}); }catch(e){}
+      if(shouldImmediateAutoOpenPipOnStart(pv)){
+        openPipNow(true);
+      }
+    }
+  }
 }
 
 function tickTimer(){
@@ -3884,19 +4075,24 @@ function tickTimer(){
       saveTimerState();
     }
     updateTimerUI();
-    if(isPipActive()) syncPipVideoTime(phaseChanged);
+    if(isPipActive() || isAutoPipEnabled()) syncPipVideoTime(phaseChanged);
   } else {
     // Alle Phasen abgelaufen!
     const audioWasSynced = isAudioClockInSync();
     if(restInterval){ clearInterval(restInterval); restInterval = null; }
     stopTimerWorker();
     const finishedName = restForName || restLabel;
+    const wasCombo = isComboTwoPhaseSchedule();
+    const lastKind = phaseSchedule.length ? phaseSchedule[phaseSchedule.length - 1].k : 'r';
     phaseSchedule = [];
     restTimeLeft = 0;
     updateTimerUI();
     if(pipMode === 'mp4' && pipVideoReady){
       const v = document.getElementById('pipTimerVideo');
-      if(v && v.duration){ try{ v.pause(); v.currentTime = Math.max(0, v.duration - 0.1); }catch(e){} }
+      if(v){
+        const donePos = wasCombo ? (PIP_COMBO_END + 0.2) : (lastKind === 'w' ? (PIP_WORK_END + 0.2) : (PIP_REST_END + 0.2));
+        try{ v.pause(); v.currentTime = donePos; }catch(e){}
+      }
     } else if(pipMode === 'stream'){
       renderPipStreamFrame();
     }
@@ -3908,11 +4104,11 @@ function tickTimer(){
         new Notification('⏰ Zeit abgelaufen!', { body: finishedName, silent: false });
       }
     }catch(e){}
-    // 1.45s warten, damit die 1.25s Abschluss-Fanfare komplett ausklingt!
+    // 2.0s warten, damit die Fanfare ausklingt & "✓ ZEIT UM!" im PiP gut sichtbar aufleuchtet!
     finishTimeout = setTimeout(() => {
       finishTimeout = null;
       closeRest();
-    }, 1450);
+    }, 2000);
   }
 }
 
@@ -3944,11 +4140,7 @@ function adjustTime(seconds){
   if(!timerPaused) armWebAudioChimesFromNow();
   saveTimerState();
   updateTimerUI();
-  if((pipSingleMaxSec > 0 && restTimeLeft > pipSingleMaxSec) || (pipSingleMaxSec === 0 && pipPhaseDurs.length && phaseSchedule[idx].s > (pipPhaseDurs[idx] || 0))){
-    preparePipVideoFromSchedule();
-  } else {
-    syncPipVideoTime(true);
-  }
+  syncPipVideoTime(true);
 }
 
 function updateTimerUI(){
@@ -3971,11 +4163,9 @@ function toggleTimerPause(){
     if(restInterval){ clearInterval(restInterval); restInterval = null; }
     stopTimerWorker();
     clearScheduledChimes();
-    if(isPipActive()){
-      const pv = document.getElementById('pipTimerVideo');
-      if(pv){ try{ pv.pause(); }catch(e){} }
-      syncPipVideoTime(true);
-    }
+    const pv = document.getElementById('pipTimerVideo');
+    if(pv && !pv.paused){ try{ pv.pause(); }catch(e){} }
+    if(isPipActive()) syncPipVideoTime(true);
     btn.textContent = 'Weiter';
     saveTimerState();
     updateTimerUI();
@@ -3991,7 +4181,7 @@ function toggleTimerPause(){
     saveTimerState();
     tickTimer();
     runTimerLoop();
-    if(isPipActive()){
+    if(isPipActive() || isAutoPipEnabled()){
       syncPipVideoTime(true);
       const pv = document.getElementById('pipTimerVideo');
       if(pv && pipVideoReady){ try{ const pr = pv.play(); if(pr && pr.catch) pr.catch(()=>{}); }catch(e){} }
@@ -4004,7 +4194,7 @@ function closeRest(){
   if(restInterval){ clearInterval(restInterval); restInterval = null; }
   stopTimerWorker();
   clearScheduledChimes();
-  cleanupPipVideo();
+  stopPipPlaybackKeepMaster();
   timerPaused = false;
   pausedAtMs = 0;
   phaseSchedule = [];
@@ -4940,6 +5130,8 @@ document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () =>
 
 renderView();
 restoreTimerState();
+renderAutoPipBtn();
+setTimeout(() => ensureMasterPipMp4(), 160);
 updateTgBadge();
 processTelegramQueue(true).then(() => syncFromTelegramChannel(true));
 if(navigator.storage && navigator.storage.persist){ navigator.storage.persist().catch(()=>{}); }
